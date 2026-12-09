@@ -1,0 +1,50 @@
+{
+  "name": "saferico",
+  "version": "1.2.1",
+  "description": "Solidity security scanning with 201 detectors that run on YOUR machine — your source is never uploaded. Optional Slither cross-check, CLI + local MCP server for AI agents.",
+  "type": "module",
+  "license": "MIT",
+  "homepage": "https://saferico.com",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Saferico/saferico-cli.git"
+  },
+  "bugs": {
+    "url": "https://github.com/Saferico/saferico-cli/issues"
+  },
+  "keywords": [
+    "solidity",
+    "security",
+    "audit",
+    "smart-contract",
+    "static-analysis",
+    "ethereum",
+    "evm",
+    "sarif",
+    "mcp",
+    "model-context-protocol",
+    "cli",
+    "slither"
+  ],
+  "bin": {
+    "saferico": "bin/saferico.mjs"
+  },
+  "exports": {
+    ".": "./lib/index.mjs"
+  },
+  "main": "./lib/index.mjs",
+  "engines": {
+    "node": ">=18"
+  },
+  "files": [
+    "bin/",
+    "lib/",
+    "README.md",
+    "LICENSE",
+    "NOTICE"
+  ],
+  "dependencies": {},
+  "scripts": {
+    "test": "node bin/saferico.mjs version"
+  }
+}

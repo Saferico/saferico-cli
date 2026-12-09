@@ -1,0 +1,170 @@
+# The CLI audits itself, on three versions of Node and once a day.
+#
+# WHY A DAILY RUN ON A REPOSITORY THAT DOES NOT CHANGE DAILY
+# The detector engine is NOT in this repository. It is downloaded from
+# saferico.com at run time, which is what lets a year-old install get today's
+# detectors — and also means this package can break without a single commit
+# here: an engine release, a manifest change, a hash that no longer matches.
+# The schedule is a canary on that. A red build with no new commit says the
+# service moved, and that is precisely the alarm worth having.
+#
+# WHY IT SCANS A DELIBERATELY BROKEN CONTRACT
+# A smoke test that only runs `--version` proves the binary starts. This runs a
+# real audit over test/contracts/Vulnerable.sol and asserts the findings and the
+# exit code, so "the engine still works" is checked rather than assumed.
+
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "17 6 * * *"   # 06:17 UTC — off the hour, where every other cron is
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  cli:
+    name: node ${{ matrix.node }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node: ["18", "20", "22"]   # 18 is the floor declared in package.json
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+
+      # Install from a packed tarball, not from the working tree: this is what
+      # a user actually receives, and it catches a missing entry in `files`
+      # that a local run would never notice.
+      - name: Pack and install as a user would
+        run: |
+          npm pack
+          npm install -g ./saferico-*.tgz
+
+      - name: It starts, and reports both versions
+        run: |
+          saferico version
+          saferico version | grep -q "^saferico " || { echo "no CLI version in output"; exit 1; }
+
+      # This step has failed on the node 22 leg while 18 and 20 passed in the
+      # same run, twice, and the identical command passes locally on node 22
+      # against live production. The cause is not visible from the outside, so
+      # the step now prints what it saw rather than only that it failed. Note
+      # that the step BEFORE this one cannot stand in as proof the network
+      # works: `saferico version` deliberately swallows a download failure and
+      # prints "unknown (offline)", so it passes with no connectivity at all.
+      - name: The engine manifest is reachable and has a latest version
+        run: |
+          set -o pipefail
+          echo "::group::environment"
+          node -p "JSON.stringify({node: process.version, platform: process.platform, arch: process.arch}, null, 2)"
+          echo "::endgroup::"
+
+          if ! saferico engines --json > engines.json 2> engines.err; then
+            echo "::error::saferico engines failed — diagnostics below"
+            echo "--- stderr ---"; cat engines.err
+            echo "--- stdout ---"; cat engines.json
+            echo "--- can curl reach the same file? ---"
+            curl -sS -o /dev/null -w 'http=%{http_code} dns=%{time_namelookup}s connect=%{time_connect}s total=%{time_total}s ip=%{remote_ip}\n' \
+              https://saferico.com/engine/manifest.json || echo "curl also failed"
+            exit 1
+          fi
+          cat engines.err || true
+
+          node -e "
+            const m = JSON.parse(require('node:fs').readFileSync('./engines.json', 'utf8'));
+            if (!m.latest) { console.error('no latest engine version'); process.exit(1); }
+            if (!m.versions.length) { console.error('no engine versions published'); process.exit(1); }
+            console.log('engine:', m.latest, '·', m.versions.length, 'version(s)');
+          "
+
+      # The real check: a known-bad contract must still be found to be bad.
+      - name: A deliberately broken contract fails the gate
+        run: |
+          set +e
+          saferico scan test/contracts --fail-on high --json --quiet > result.json
+          code=$?
+          set -e
+          test "$code" = "1" || { echo "expected exit 1 (gate crossed), got $code"; exit 1; }
+          node -e "
+            const r = require('./result.json');
+            const fail = (m) => { console.error('FAIL:', m); process.exit(1); };
+            if (r.files !== 1)                fail('expected 1 file, got ' + r.files);
+            if (r.gate.verdict !== 'fail')    fail('gate should have failed');
+            if (r.counts.critical < 1)        fail('expected at least one critical finding');
+            if (!r.engine.version)            fail('no engine version recorded');
+            if (r.engine.detectors < 100)     fail('detector count looks wrong: ' + r.engine.detectors);
+            console.log('engine', r.engine.version, '·', r.engine.detectors, 'detectors ·',
+                        r.counts.critical, 'critical,', r.counts.high, 'high');
+          "
+
+      # The same scan must PASS when nothing is gated — proving the exit code
+      # tracks the gate, not just 'we found something'.
+      - name: The same findings pass with no gate
+        run: saferico scan test/contracts --fail-on none --quiet
+
+      # Regression: a machine mode must always produce machine output.
+      - name: An empty directory still produces valid JSON
+        run: |
+          mkdir -p empty
+          saferico scan empty --json --quiet > empty.json
+          node -e "
+            const r = require('./empty.json');
+            if (r.files !== 0) { console.error('expected 0 files'); process.exit(1); }
+            if (r.gate.verdict !== 'pass') { console.error('empty scan should pass'); process.exit(1); }
+            console.log('empty scan → valid JSON, 0 files, gate pass');
+          "
+
+      - name: SARIF is written and is valid
+        run: |
+          saferico scan test/contracts --sarif out.sarif --fail-on none --quiet
+          node -e "
+            // require() would treat a .sarif extension as JavaScript.
+            const s = JSON.parse(require('node:fs').readFileSync('out.sarif', 'utf8'));
+            if (s.version !== '2.1.0') { console.error('wrong SARIF version'); process.exit(1); }
+            if (!s.runs[0].results.length) { console.error('SARIF has no results'); process.exit(1); }
+            console.log('SARIF 2.1.0 ·', s.runs[0].results.length, 'results ·',
+                        s.runs[0].tool.driver.rules.length, 'rules');
+          "
+
+      - name: The local MCP server answers over stdio
+        run: |
+          node -e "
+            const { spawn } = require('node:child_process');
+            const p = spawn('saferico', ['mcp'], { stdio: ['pipe','pipe','inherit'] });
+            let out = '';
+            p.stdout.on('data', d => out += d);
+            p.stdin.write(JSON.stringify({jsonrpc:'2.0',id:1,method:'initialize',params:{protocolVersion:'2025-11-25'}}) + '\n');
+            p.stdin.write(JSON.stringify({jsonrpc:'2.0',id:2,method:'tools/list'}) + '\n');
+            setTimeout(() => {
+              p.kill();
+              const msgs = out.trim().split('\n').filter(Boolean).map(JSON.parse);
+              const init = msgs.find(m => m.id === 1);
+              const tools = msgs.find(m => m.id === 2);
+              if (!init || !init.result.serverInfo) { console.error('no initialize reply'); process.exit(1); }
+              const names = tools.result.tools.map(t => t.name).sort().join(',');
+              if (names !== 'engine_info,scan_path,scan_source') {
+                console.error('unexpected tool list: ' + names); process.exit(1);
+              }
+              console.log('local MCP ok ·', init.result.serverInfo.name, '·', names);
+            }, 15000);
+          "
+
+      # The promise on the tin, asserted rather than repeated.
+      - name: It ships no dependencies
+        run: |
+          node -e "
+            const p = require('./package.json');
+            const n = Object.keys(p.dependencies || {}).length;
+            if (n) { console.error('expected zero dependencies, found ' + n); process.exit(1); }
+            console.log('zero runtime dependencies');
+          "

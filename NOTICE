@@ -1,0 +1,17 @@
+SaferICO CLI
+Copyright (c) 2026 SaferICO
+
+WHAT THE MIT LICENCE HERE COVERS
+
+  This package: the command line, the local MCP server, and the harness that
+  finds Solidity files and runs the analyser over them.
+
+WHAT IT DOES NOT COVER
+
+  The SaferICO detector engine — sfi-engine.js and scan-safedb.js. Those files
+  are not distributed in this package. They are downloaded from saferico.com at
+  run time, verified against a published SHA-256, and executed locally. They
+  remain the property of SaferICO.
+
+  This package is a client for that engine, and the MIT grant above applies to
+  the client only.
