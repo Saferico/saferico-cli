@@ -152,6 +152,7 @@ const ours = score(list, (c) => {
    the bug's: generous to Slither, whose elements are whole functions, while
    SaferICO is scored on the single lines it points at. */
 let slither = null, slitherVersion = null;
+const errs = new Map();
 if (WITH_SLITHER) {
   const got = new Map();
   let ran = 0;
@@ -159,6 +160,7 @@ if (WITH_SLITHER) {
     const r = await slitherRun({ root: path.dirname(c.file), files: [c.file], workspace: path.dirname(c.file), install: true,
       log: () => {}, solcCache: path.join(os.tmpdir(), "saferico-solc"), timeoutMs: 120000 });
     if (r.ran) { ran++; slitherVersion = r.version; }
+    else { const k = String(r.error || "did not run").split("\n")[0].slice(0, 160); errs.set(k, (errs.get(k) || 0) + 1); }
     got.set(c.rel, r.ran ? r.findings : null);
   }
   slither = score(list, (c) => {
@@ -184,6 +186,7 @@ for (const [k, b] of Object.entries(ours)) {
 }
 const ta = total(ours, "any"), tm = total(ours, "med"), tb = total(ours, "bugs");
 L.push(`| **All** | ${tb} | **${ta} (${pct(ta, tb)})** | **${tm} (${pct(tm, tb)})** |${slither ? ` ${total(slither, "any")} (${pct(total(slither, "any"), tb)}) | ${total(slither, "med")} (${pct(total(slither, "med"), tb)}) |` : ""}`);
+if (slither && errs.size) L.push("", "Slither did not run on some contracts: " + [...errs.entries()].sort((a, b) => b[1] - a[1]).slice(0, 4).map(([k, n]) => `${n} × ${k}`).join("; ") + ".");
 if (slither) L.push("", `Slither ${slitherVersion || ""} ran on ${slither._ran} of ${list.length} contracts (a contract it could not compile scores zero for it). Its findings count when their function's lines overlap the bug's.`);
 L.push("", `Lines a SaferICO finding of the bug's class points at outside every injected bug: ${total(ours, "outside")}. The host contracts are real Etherscan code, so some of these are real issues rather than false alarms.`);
 L.push("", `Run ${((Date.now() - started) / 1000).toFixed(1)} s.`);

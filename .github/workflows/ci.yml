@@ -254,6 +254,15 @@ jobs:
       - run: node bench/solidifi.mjs --with-slither --md solidifi-vs-slither.md --json solidifi-vs-slither.json
       - if: always()
         run: cat solidifi-vs-slither.md >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || true
+      # Also as an annotation, so the table can be read from the checks API.
+      - if: always()
+        run: |
+          node -e "
+            const fs = require('node:fs');
+            if (!fs.existsSync('solidifi-vs-slither.md')) process.exit(0);
+            const t = fs.readFileSync('solidifi-vs-slither.md', 'utf8').slice(0, 60000);
+            console.log('::notice title=SolidiFI vs Slither::' + t.replace(/%/g, '%25').replace(/\r/g, '%0D').replace(/\n/g, '%0A'));
+          "
       - if: always()
         uses: actions/upload-artifact@v4
         with:
