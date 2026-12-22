@@ -137,14 +137,17 @@ const dir = fetchPinned();
 const list = contracts(dir);
 const loaded = await engine();
 const started = Date.now();
+const oursPts = new Map();
 const ours = score(list, (c) => {
   const r = analyzeSource(loaded.engine, fs.readFileSync(c.file, "utf8"), c.rel, { raw: RAW, db: loaded.db });
   const ids = idsFor(c.type);
   const hits = r.findings.filter((f) => ids.has(f.id));
-  return {
+  const pts = {
     any: hits.flatMap(linesOf),
     med: hits.filter((f) => RANK[f.sev] >= RANK.medium).flatMap(linesOf),
   };
+  oursPts.set(c.rel, pts);
+  return pts;
 });
 
 /* Slither, one contract at a time, each with the solc its pragma asks for.
@@ -163,14 +166,19 @@ if (WITH_SLITHER) {
     else { const k = String(r.error || "did not run").split("\n")[0].slice(0, 160); errs.set(k, (errs.get(k) || 0) + 1); }
     got.set(c.rel, r.ran ? r.findings : null);
   }
-  slither = score(list, (c) => {
+  const slitherPts = (c) => {
     const fs_ = got.get(c.rel) || [];
     const rx = SLITHER_TYPES[c.type];
     const span = (f) => { const [a, b] = f.lines || [f.line, f.line]; const o = []; for (let n = a; n <= b && o.length < 400; n++) o.push(n); return o; };
     const mine = fs_.filter((f) => rx.test(f.check));
     return { any: mine.flatMap(span), med: mine.filter((f) => f.sev === "high" || f.sev === "medium" || f.sev === "critical").flatMap(span) };
-  });
+  };
+  slither = score(list, slitherPts);
   slither._ran = ran;
+  /* The same totals on only the contracts Slither compiled, so a compile
+     failure is not counted as a Slither miss. */
+  const both = list.filter((c) => got.get(c.rel));
+  slither._both = { n: both.length, s: score(both, slitherPts), o: score(both, (c) => oursPts.get(c.rel)) };
 }
 
 const pct = (a, b) => (b ? `${Math.round((100 * a) / b)}%` : "–");
@@ -186,7 +194,11 @@ for (const [k, b] of Object.entries(ours)) {
 }
 const ta = total(ours, "any"), tm = total(ours, "med"), tb = total(ours, "bugs");
 L.push(`| **All** | ${tb} | **${ta} (${pct(ta, tb)})** | **${tm} (${pct(tm, tb)})** |${slither ? ` ${total(slither, "any")} (${pct(total(slither, "any"), tb)}) | ${total(slither, "med")} (${pct(total(slither, "med"), tb)}) |` : ""}`);
-if (slither && errs.size) L.push("", "Slither did not run on some contracts: " + [...errs.entries()].sort((a, b) => b[1] - a[1]).slice(0, 4).map(([k, n]) => `${n} × ${k}`).join("; ") + ".");
+if (slither && slither._both.n) {
+  const b = slither._both, bt = total(b.o, "bugs");
+  L.push("", `On the ${b.n} contracts Slither compiled (${bt} bugs): SaferICO ${pct(total(b.o, "any"), bt)} any severity, ${pct(total(b.o, "med"), bt)} medium+; Slither ${pct(total(b.s, "any"), bt)} any severity, ${pct(total(b.s, "med"), bt)} medium+.`);
+}
+if (slither && errs.size) L.push("", "Slither did not run on some contracts: " + [...errs.entries()].sort((a, b) => b[1] - a[1]).slice(0, 4).map(([k, n]) => `${n} × ${k.replace(/\.+$/, "")}`).join("; ") + ".");
 if (slither) L.push("", `Slither ${slitherVersion || ""} ran on ${slither._ran} of ${list.length} contracts (a contract it could not compile scores zero for it). Its findings count when their function's lines overlap the bug's.`);
 L.push("", `Lines a SaferICO finding of the bug's class points at outside every injected bug: ${total(ours, "outside")}. The host contracts are real Etherscan code, so some of these are real issues rather than false alarms.`);
 L.push("", `Run ${((Date.now() - started) / 1000).toFixed(1)} s.`);
