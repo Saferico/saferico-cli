@@ -42,6 +42,13 @@ jobs:
         with:
           node-version: ${{ matrix.node }}
 
+      # Offline: the precision pass, the local detectors, suppressions,
+      # baselines, reports, and the CLI end to end against a fake engine served
+      # from 127.0.0.1 (test/helpers/fake-engine.mjs). No network, so a red
+      # step here is this repository's fault, never the service's.
+      - name: Unit and CLI tests (offline)
+        run: npm test
+
       # Install from a packed tarball, not from the working tree: this is what
       # a user actually receives, and it catches a missing entry in `files`
       # that a local run would never notice.
@@ -168,3 +175,46 @@ jobs:
             if (n) { console.error('expected zero dependencies, found ' + n); process.exit(1); }
             console.log('zero runtime dependencies');
           "
+
+  # ACCURACY, measured on every push and every day, against the live engine.
+  #
+  # The fixtures carry one labelled bug each; the audited corpora (OpenZeppelin,
+  # Safe, Uniswap v2/v3 core, solmate) are code with professional audits behind
+  # it, where every critical is counted as a likely false alarm. The thresholds
+  # are the numbers this version shipped with: a change that loses a labelled
+  # bug, or puts criticals back on audited code, turns the build red.
+  bench:
+    name: accuracy bench
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Engine alone (the before)
+        run: node bench/run.mjs --raw --md raw.md
+      - name: As users get it — gated
+        run: node bench/run.mjs --md refined.md --min-recall 0.95 --max-critical-files 0.08 --max-clean-alarms 4
+      - name: Summary
+        if: always()
+        run: |
+          { echo "## As users get it"; cat refined.md 2>/dev/null; echo; echo "## Engine alone"; cat raw.md 2>/dev/null; } >> "$GITHUB_STEP_SUMMARY"
+
+  # Slither on the same labelled files, scored the same way. Informational:
+  # it measures a competitor, so its install can fail without failing us.
+  compare:
+    name: SaferICO vs Slither
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pipx install slither-analyzer
+      - run: node bench/compare.mjs --md compare.md
+      - if: always()
+        run: cat compare.md >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || true

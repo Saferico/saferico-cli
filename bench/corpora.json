@@ -1,0 +1,54 @@
+{
+  "note": "Public code the bench reads. Fetched with git into bench/.cache/ on first run, pinned to a commit, never committed. 'audited' corpora are code that has been through professional audits and years of mainnet use: every high or critical finding on them is counted as a likely false alarm. 'labelled' corpora carry researcher labels of the bug each file contains.",
+  "corpora": {
+    "smartbugs": {
+      "kind": "labelled",
+      "repo": "https://github.com/smartbugs/smartbugs-curated",
+      "commit": "230e649123477eff332742a59a1c7cc6dc286cab",
+      "license": "Apache-2.0",
+      "dir": "dataset"
+    },
+    "openzeppelin": {
+      "kind": "audited",
+      "repo": "https://github.com/OpenZeppelin/openzeppelin-contracts",
+      "commit": "dbb6104ce834628e473d2173bbc9d47f81a9eec3",
+      "tag": "v5.0.2",
+      "license": "MIT",
+      "dir": "contracts",
+      "exclude": ["mocks/**", "**/mocks/**", "interfaces/**", "**/I[A-Z]*.sol"]
+    },
+    "safe": {
+      "kind": "audited",
+      "repo": "https://github.com/safe-global/safe-smart-account",
+      "commit": "bf943f80fec5ac647159d26161446ac5d716a294",
+      "tag": "v1.4.1",
+      "license": "LGPL-3.0",
+      "dir": "contracts",
+      "exclude": ["test/**", "examples/**", "interfaces/**"]
+    },
+    "uniswap-v3-core": {
+      "kind": "audited",
+      "repo": "https://github.com/Uniswap/v3-core",
+      "commit": "5ea68a77cb541c6b3812df783be71ba8c081e25f",
+      "license": "BUSL-1.1 / GPL-2.0",
+      "dir": "contracts",
+      "exclude": ["test/**", "interfaces/**"]
+    },
+    "uniswap-v2-core": {
+      "kind": "audited",
+      "repo": "https://github.com/Uniswap/v2-core",
+      "commit": "6a9e7c97860676e0992f22a49665760444c1cdf5",
+      "license": "GPL-3.0",
+      "dir": "contracts",
+      "exclude": ["test/**", "interfaces/**"]
+    },
+    "solmate": {
+      "kind": "audited",
+      "repo": "https://github.com/transmissions11/solmate",
+      "commit": "eaa7041378f9a6c12f943de08a6c41b31a9870fc",
+      "license": "AGPL-3.0",
+      "dir": "src",
+      "exclude": ["test/**"]
+    }
+  }
+}

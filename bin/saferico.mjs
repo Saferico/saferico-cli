@@ -19,9 +19,15 @@
  */
 import fs from "node:fs";
 import path from "node:path";
-import { scanPath, engineInfo, table, toSarif, SEVERITIES, slitherMode, slitherGateMode } from "../lib/index.mjs";
+import { execFileSync } from "node:child_process";
+import { scanPath, engineInfo, table, toSarif, markdown, githubAnnotations, buildBaseline, loadEngine, SEVERITIES, slitherMode, slitherGateMode, BASELINE_FILE } from "../lib/index.mjs";
+import { LOCAL_IDS } from "../lib/local.mjs";
 
 const argv = process.argv.slice(2);
+
+/* `saferico detectors | head` closes the pipe early; that is the reader saying
+   "enough", not a crash worth a stack trace. */
+process.stdout.on("error", (e) => { if (e && e.code === "EPIPE") process.exit(0); throw e; });
 const cmd = argv[0];
 
 /* ------------------------------ arguments ------------------------------ */
@@ -33,7 +39,8 @@ const cmd = argv[0];
  * and wrote nothing while exiting 0. The next CI step tries to upload a SARIF
  * file that was never created and the error surfaces somewhere else entirely.
  * `needsValue` names the flags where that silence is expensive. */
-const NEEDS_VALUE = new Set(["output", "sarif", "config", "fail-on", "engine-version", "max-files", "exclude", "path", "slither-gate"]);
+const NEEDS_VALUE = new Set(["output", "sarif", "config", "fail-on", "engine-version", "max-files", "exclude", "path", "slither-gate",
+  "markdown", "only-detectors", "exclude-detectors", "ignore-file", "baseline", "diff", "min-severity", "format"]);
 
 function flag(name, fallback = null) {
   const i = argv.indexOf(`--${name}`);
@@ -91,6 +98,8 @@ saferico — Solidity security scanning that runs on your machine.
   saferico skill [path]       Review agent skills and MCP configs under path
   saferico mcp                Start the local MCP server on stdio
   saferico engines            List published engine versions
+  saferico detectors          List every detector: id, severity, title
+  saferico init               Write a starter saferico.json in this directory
   saferico version            Print versions and exit
 
 Scan options
@@ -108,8 +117,34 @@ Scan options
   --slither-required          Same, but exit 2 if Slither cannot run
   --slither-gate <add|off>    add: Slither-only findings count toward --fail-on
                               (default) · off: report them, never fail on them
+  --format <f>                table (default) | json | markdown | github
+                              github prints ::error annotations a GitHub Actions
+                              log turns into comments on the pull request
+  --markdown <file>           Also write a Markdown report (PR, issue, contest)
+  --min-severity <sev>        Only SHOW findings at or above this; the gate still
+                              reads everything
+  --only-detectors <a,b>      Run the scan, keep only these detector ids
+  --exclude-detectors <a,b>   Drop these detector ids from the result
+  --diff <git-ref>            Report only .sol files changed since <git-ref>
+                              (e.g. origin/main); unchanged parents are still read
+  --raw                       The engine alone: no precision pass, no local
+                              detectors. For comparing, never for gating
+  --ignore-file <file>        Use this ignore file instead of the nearest
+                              .saferico-ignore.json
+  --baseline <file>           Use this baseline instead of the nearest
+                              .saferico-baseline.json
+  --write-baseline [file]     Record today's findings as the baseline (default
+                              .saferico-baseline.json); later scans fail only on
+                              NEW findings
+  --no-ignore                 Ignore inline comments, the ignore file and the baseline
   --quiet                     Only the result; no progress
   --verbose                   Say what is happening
+
+Reviewed findings
+  // saferico-disable-next-line SAFE-0012 -- owner is a timelock
+  // saferico-disable-line SAFE-0012 -- …   (trailing, same line)
+  // saferico-disable-file SAFE-0062 -- …   (whole file)
+  A suppressed finding leaves the gate and stays in every report with its reason.
 
 Skill options
   --fail-on <severity>        critical | high | medium | low | none   (default: critical)
@@ -156,6 +191,43 @@ async function runScan() {
      reporting in the first second, not after a four-hundred-file audit. */
   const outFile = flag("output", cfg.output);
   const sarifFile = flag("sarif", cfg.sarif);
+  const mdFile = flag("markdown", cfg.markdown);
+  const format = String(has("json") ? "json" : flag("format", cfg.format || "table"));
+  if (!["table", "json", "markdown", "github"].includes(format)) die("--format must be table, json, markdown or github", `got "${format}"`);
+  const minSeverity = String(flag("min-severity", cfg.minSeverity || "info"));
+  if (!SEVERITIES.includes(minSeverity)) die(`--min-severity must be one of: ${SEVERITIES.join(", ")}`, `got "${minSeverity}"`);
+  const list = (v) => (Array.isArray(v) ? v : String(v === true || v == null ? "" : v).split(",")).map((x) => String(x).trim()).filter(Boolean);
+  const onlyDetectors = list(flag("only-detectors", cfg.onlyDetectors));
+  const excludeDetectors = list(flag("exclude-detectors", cfg.excludeDetectors));
+  for (const id of [...onlyDetectors, ...excludeDetectors]) {
+    if (!/^SAFE-\d{4}$/i.test(id)) die(`Not a detector id: "${id}"`, "Ids look like SAFE-0006. `saferico detectors` lists them all.");
+  }
+  const raw = has("raw") || cfg.raw === true;
+  const noIgnore = has("no-ignore") || cfg.ignore === false;
+  const ignoreFile = flag("ignore-file", cfg.ignoreFile);
+  const baselineFile = flag("baseline", cfg.baseline);
+  const writeBaseline = has("write-baseline")
+    ? (() => { const i = argv.indexOf("--write-baseline"); const v = argv[i + 1]; return v && !v.startsWith("--") && v !== target ? v : BASELINE_FILE; })()
+    : null;
+
+  /* --diff: which .sol files changed since a ref. The ref is handed to git as
+     ONE argv element after validation, never through a shell, and `--end-of-options`
+     stops a ref that starts with a dash from being read as an option (the
+     saferico-audit-mcp diff tool once let `--output=…` through and git wrote
+     files). */
+  let onlyFiles = null;
+  const diffRef = flag("diff", cfg.diff);
+  if (typeof diffRef === "string") {
+    if (!/^[A-Za-z0-9_./~^@{}-]{1,200}$/.test(diffRef) || diffRef.startsWith("-")) die(`--diff needs a git ref such as origin/main`, `got "${diffRef}"`);
+    let top, names;
+    try {
+      top = execFileSync("git", ["-C", abs.endsWith(".sol") ? path.dirname(abs) : abs, "rev-parse", "--show-toplevel"], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
+      names = execFileSync("git", ["-C", top, "diff", "--name-only", "--diff-filter=ACMR", "--end-of-options", diffRef, "--"], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 16 << 20 });
+    } catch (e) {
+      die(`--diff ${diffRef}: git could not compare against that ref`, String((e && e.stderr) || (e && e.message) || e).trim().split("\n")[0]);
+    }
+    onlyFiles = names.split("\n").map((x) => x.trim()).filter((x) => x.endsWith(".sol")).map((x) => path.join(top, x));
+  }
 
   /* Slither: flag, then config, then environment — the same precedence as
      everything else here. Boolean flags are read with has(), never flag():
@@ -179,6 +251,10 @@ async function runScan() {
       origin: String(process.env.SAFERICO_ORIGIN || cfg.origin || "https://saferico.com"),
       exclude, maxFiles, onLog: log,
       slither, slitherGate,
+      raw, onlyDetectors, excludeDetectors, onlyFiles,
+      suppress: !noIgnore && !writeBaseline,
+      ignoreFile: typeof ignoreFile === "string" ? ignoreFile : null,
+      baseline: typeof baselineFile === "string" ? baselineFile : null,
     });
   } catch (e) {
     die((e && e.message) || String(e));
@@ -196,9 +272,33 @@ async function runScan() {
    * So every mode flows through the same exit: JSON gets a real (empty)
    * result, SARIF gets a valid empty run, and only the human view swaps the
    * table for a sentence. */
-  if (has("json")) process.stdout.write(JSON.stringify(result, null, 2) + "\n");
-  else if (!result.files) emit("\n  No Solidity files found. Nothing to audit.\n");
-  else emit(table(result));
+  if (writeBaseline) {
+    const doc = buildBaseline(result.findings, { engine: result.engine.version });
+    fs.writeFileSync(writeBaseline, JSON.stringify(doc, null, 2) + "\n");
+    say(`  baseline written: ${writeBaseline} (${doc.entries.length} entr${doc.entries.length === 1 ? "y" : "ies"}). Commit it; later scans fail only on new findings.`);
+    process.exitCode = 0;
+    return;
+  }
+  if (diffRef && typeof diffRef === "string") result.diff = { ref: diffRef, changedSolidity: onlyFiles.length };
+
+  /* --min-severity hides, it does not forgive: the gate above already read
+     every finding, and the JSON says how many were hidden. */
+  const view = { ...result };
+  if (minSeverity !== "info") {
+    const cut = SEVERITIES.indexOf(minSeverity);
+    view.findings = result.findings.filter((f) => SEVERITIES.indexOf(f.sev) <= cut);
+    view.hiddenBelow = { minSeverity, count: result.findings.length - view.findings.length };
+  }
+
+  if (format === "json") process.stdout.write(JSON.stringify(view, null, 2) + "\n");
+  else if (format === "markdown") process.stdout.write(markdown(view));
+  else if (format === "github") process.stdout.write(githubAnnotations(view));
+  else if (!result.files) emit(diffRef ? `\n  No changed Solidity files since ${diffRef}. Nothing to audit.\n` : "\n  No Solidity files found. Nothing to audit.\n");
+  else emit(table(view));
+  if (typeof mdFile === "string") {
+    fs.writeFileSync(mdFile, markdown(view));
+    say(`  written: ${mdFile}`);
+  }
 
   if (typeof outFile === "string") {
     fs.writeFileSync(outFile, JSON.stringify(result, null, 2) + "\n");
@@ -253,6 +353,36 @@ async function main() {
       origin: String(process.env.SAFERICO_ORIGIN || "https://saferico.com"),
       engineVersion: String(process.env.SAFERICO_ENGINE_VERSION || "latest"),
     });
+    return;
+  }
+
+  if (cmd === "detectors") {
+    let loaded;
+    try { loaded = await loadEngine({ version: String(flag("engine-version", "latest")), origin: String(process.env.SAFERICO_ORIGIN || "https://saferico.com") }); }
+    catch (e) { die((e && e.message) || String(e)); }
+    const db = loaded.db || {};
+    const rows = Object.entries(db).map(([id, d]) => ({ id, severity: d.s, category: d.c, title: d.t, swc: d.w || null, cwe: d.cwe || null, local: LOCAL_IDS.includes(id) }))
+      .sort((a, b) => a.id.localeCompare(b.id));
+    if (has("json")) { process.stdout.write(JSON.stringify({ engine: loaded.version, detectors: loaded.detectors, classes: rows }, null, 2) + "\n"); return; }
+    process.stdout.write(`\n  engine ${loaded.version} · ${loaded.detectors} detectors over ${rows.length} vulnerability classes\n\n`);
+    for (const r of rows) process.stdout.write(`  ${r.id}  ${String(r.severity).padEnd(8)} ${r.title}${r.local ? "  (+ local detector)" : ""}\n`);
+    process.stdout.write(`\n  Use an id with --only-detectors, --exclude-detectors or a saferico-disable comment.\n\n`);
+    return;
+  }
+
+  if (cmd === "init") {
+    const file = "saferico.json";
+    if (fs.existsSync(file)) die(`${file} already exists here`, "Edit it, or delete it and run init again.");
+    const cfg = {
+      path: "contracts",
+      failOn: "high",
+      exclude: ["lib/**", "**/mocks/**", "test/**", "script/**"],
+      sarif: "saferico.sarif",
+      excludeDetectors: [],
+    };
+    for (const dir of ["src", "contracts"]) if (fs.existsSync(dir)) { cfg.path = dir; break; }
+    fs.writeFileSync(file, JSON.stringify(cfg, null, 2) + "\n");
+    process.stdout.write(`\n  wrote ${file} (scan path: ${cfg.path}). Run: npx saferico scan\n\n`);
     return;
   }
 

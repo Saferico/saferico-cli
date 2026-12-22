@@ -16,6 +16,12 @@ That is the whole quick start. No account, no API key, no signup — the detecto
 engine is downloaded from saferico.com, verified against a published SHA-256,
 and executed locally in a sandboxed VM context.
 
+**Accuracy, measured** (engine 2026.12.17, details in [bench/RESULTS.md](bench/RESULTS.md)):
+21 of 21 known bugs caught on the labelled fixtures, and criticals on audited
+code (OpenZeppelin, Safe, Uniswap, solmate) cut from 37% of files to 6% — Safe
+v1.4.1 went from 36 criticals to 2. Every finding the precision pass removes is
+listed with its reason; `--raw` shows the engine alone.
+
 ---
 
 ## Why local
@@ -35,6 +41,8 @@ saferico scan [path]     # audit every .sol under path (default: .)
 saferico skill [path]    # review agent skills and MCP configs under path
 saferico mcp             # local MCP server on stdio, for AI agents
 saferico engines         # list published engine versions
+saferico detectors       # every detector: id, severity, title
+saferico init            # a starter saferico.json for this repo
 saferico version
 ```
 
@@ -53,6 +61,15 @@ saferico version
 | `--slither` | also run [Slither](https://github.com/crytic/slither) here and mark every finding both engines agree on |
 | `--slither-required` | same, but exit 2 if Slither cannot run |
 | `--slither-gate <add\|off>` | `add`: Slither-only findings count toward `--fail-on` (default) · `off`: report only |
+| `--format <f>` | `table` (default) \| `json` \| `markdown` \| `github` (annotations on the PR diff, no SARIF upload needed) |
+| `--markdown <file>` | also write a Markdown report for a PR, an issue or a contest submission |
+| `--min-severity <sev>` | only *show* findings at or above this; the gate still reads all of them |
+| `--only-detectors <a,b>` / `--exclude-detectors <a,b>` | keep or drop detector ids (`saferico detectors` lists them) |
+| `--diff <git-ref>` | report only `.sol` files changed since the ref (e.g. `origin/main`); unchanged parents are still read |
+| `--write-baseline [file]` | record today's findings; later scans fail only on new ones |
+| `--baseline <file>` / `--ignore-file <file>` | use these instead of the nearest `.saferico-baseline.json` / `.saferico-ignore.json` |
+| `--no-ignore` | ignore inline comments, the ignore file and the baseline |
+| `--raw` | the engine alone: no precision pass, no local detectors — for comparing, never for gating |
 | `--quiet` / `--verbose` | less / more progress on stderr |
 
 ### Skill options
@@ -82,6 +99,56 @@ that is switched off protects nothing.
 | `0` | clean, or findings below the gate |
 | `1` | the gate was crossed — the build should fail |
 | `2` | the tool could not run (bad path, unreachable engine, bad arguments) |
+
+## The precision pass
+
+The engine matches patterns, and audited code is full of the same patterns
+with the guard right next to them: an interface that declares `mint` with no
+body, an `internal` helper behind a guarded caller, a withdraw that burns the
+shares it pays out, a pre-0.8 file that does no arithmetic at all. After the
+engine runs, this package reads the source and takes back what the source
+itself disproves — 46 rules, each needing evidence in the scanned text, never a
+guess from a name. Parent contracts in the same scan count, so a modifier
+inherited from another file is seen.
+
+Nothing is silent. Every removed or downgraded finding is listed with the rule
+and the reason under `precision` in the JSON, in the Markdown report, and
+counted in the table. `--raw` turns the pass off.
+
+Three detectors also run **in this package**, for bug classes the engine
+missed on their plainest example: an ignored low-level call result
+(SAFE-0026), division before multiplication (SAFE-0017), and a payout of the
+caller's balance that never debits it (SAFE-0068). They report the engine's
+ids and carry `"source": "saferico-cli"`.
+
+## Reviewed findings, baselines and diff scans
+
+A team that cannot mark a finding "reviewed, not a bug" stops reading the
+scanner. Three ways, the same formats as `saferico-audit-mcp`:
+
+```solidity
+// saferico-disable-next-line SAFE-0006 -- owner is a timelock
+function setFee(uint256 f) external { ... }
+
+// saferico-disable-start SAFE-0016 -- vendored 0.7 math, reviewed
+...
+// saferico-disable-end SAFE-0016
+```
+
+`saferico-disable-line` works as a trailing comment, `saferico-disable-file`
+covers a file. A `.saferico-ignore.json` holds entries by detector, file glob
+and function, each with a required reason. And a baseline lets a legacy repo
+gate only what is new:
+
+```bash
+npx saferico scan ./contracts --write-baseline   # commit .saferico-baseline.json
+npx saferico scan ./contracts --fail-on high     # fails only on NEW findings
+npx saferico scan ./contracts --diff origin/main # only the files this PR changed
+```
+
+Suppressed findings leave the gate and stay in every report with who
+suppressed them and why — in SARIF as suppressed results, which GitHub shows
+as dismissed with the justification.
 
 ## Reproducible scans
 
@@ -114,6 +181,12 @@ no pin.
 ```
 
 Pin `--engine-version` on a release branch when you need byte-identical results.
+
+No GitHub Advanced Security? Annotations need nothing but the log:
+
+```yaml
+- run: npx saferico scan ./contracts --diff origin/${{ github.base_ref }} --format github --fail-on high
+```
 
 ## A second engine: Slither
 
@@ -190,9 +263,14 @@ console.log(result.counts, result.gate.verdict);
   "exclude": ["test/", "script/"],
   "maxFiles": 400,
   "slither": true,
-  "slitherGate": "add"
+  "slitherGate": "add",
+  "excludeDetectors": ["SAFE-0138"],
+  "minSeverity": "low",
+  "markdown": "saferico-report.md"
 }
 ```
+
+`npx saferico init` writes a starter one.
 
 ## Dependencies
 
@@ -215,10 +293,20 @@ CI runs on Node 18, 20 and 22, and **once a day on a schedule** — because the
 detector engine is not in this repository. It is downloaded at run time, so this
 package can break without a commit here; the daily run is the canary on that.
 
-Each run installs from a packed tarball (what a user actually receives, which
-catches a missing entry in `files`), then audits a deliberately broken contract
-in `test/contracts/` and asserts the findings, the exit code, the SARIF output,
-the local MCP tool list, and that the dependency count is still zero.
+Each run first runs `npm test` — the precision pass rule by rule (every drop
+rule next to the case it must keep), the local detectors, suppressions,
+baselines, reports, and the CLI end to end against a fake engine served from
+127.0.0.1, all offline. Then it installs from a packed tarball (what a user
+actually receives, which catches a missing entry in `files`), audits a
+deliberately broken contract in `test/contracts/` and asserts the findings, the
+exit code, the SARIF output, the local MCP tool list, and that the dependency
+count is still zero.
+
+A second job runs the accuracy bench against the live engine and fails if a
+labelled bug is lost, if more than 8% of audited files carry a critical, or if
+the clean fixtures get more than 4 high alarms. A third runs Slither on the same
+labelled files and prints both tools' numbers side by side
+([bench/compare.mjs](bench/compare.mjs)). See also [COMPARISON.md](COMPARISON.md).
 
 ## Security
 

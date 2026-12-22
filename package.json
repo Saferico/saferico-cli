@@ -1,7 +1,7 @@
 {
   "name": "saferico",
-  "version": "1.2.1",
-  "description": "Solidity security scanning with 201 detectors that run on YOUR machine — your source is never uploaded. Optional Slither cross-check, CLI + local MCP server for AI agents.",
+  "version": "1.3.0",
+  "description": "Solidity security scanning that runs on YOUR machine \u2014 your source is never uploaded. 201 engine detectors plus a precision pass that removes what the source disproves, inline suppressions, baselines, diff scans, Markdown/SARIF/GitHub reports, optional Slither cross-check, and a local MCP server.",
   "type": "module",
   "license": "MIT",
   "homepage": "https://saferico.com",
@@ -24,7 +24,9 @@
     "mcp",
     "model-context-protocol",
     "cli",
-    "slither"
+    "slither",
+    "baseline",
+    "false-positives"
   ],
   "bin": {
     "saferico": "bin/saferico.mjs"
@@ -45,6 +47,9 @@
   ],
   "dependencies": {},
   "scripts": {
-    "test": "node bin/saferico.mjs version"
+    "test": "node --test test/*.test.mjs",
+    "bench": "node bench/run.mjs",
+    "bench:raw": "node bench/run.mjs --raw",
+    "compare": "node bench/compare.mjs"
   }
 }
