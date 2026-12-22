@@ -8,12 +8,12 @@ which installs Slither and solc and prints both every run.
 
 ## Features
 
-| | saferico-cli 1.3 | Slither | Aderyn | SolidityScan | Nethermind AuditAgent |
+| | saferico-cli 1.4 | Slither | Aderyn | SolidityScan | Nethermind AuditAgent |
 | --- | --- | --- | --- | --- | --- |
 | Price | free, MIT CLI | free, AGPLv3 | free, GPL-3.0 | sales-led, "starts at $29.99" | $0.05 per billable line; $50 free credit |
 | Where your code goes | stays on your machine | stays on your machine | stays on your machine | their service | their service |
 | Needs a compile | no | yes (solc AST; Foundry/Hardhat for imports) | uses its own AST backend | no | no |
-| Detectors | 201 engine + 3 local | about 100 | listed on its site | not stated here | AI review |
+| Detectors | 201 engine + 14 local | about 100 | listed on its site | not stated here | AI review |
 | Inline suppression | `saferico-disable-next-line`, `-line`, `-file`, `-start/-end`, with a reason | `slither-disable-next-line`, `-start/-end` | not documented in its README | — | — |
 | Triage / baseline | `.saferico-ignore.json` with required reasons, `--write-baseline` | `--triage-mode`, `slither.db.json` | — | — | baseline scans free in CI |
 | Only changed files | `--diff <ref>` | — | — | — | CI pull-request scans ($2 minimum) |
@@ -25,29 +25,29 @@ which installs Slither and solc and prints both every run.
 
 ## Accuracy, said plainly
 
-Measured on GitHub CI on 2026-12-22, same 21 labelled files and 9 clean files,
-same scoring (bench/compare.mjs):
+Measured on GitHub CI on 2026-12-22, same 27 labelled files and 15 clean
+files, same scoring (bench/compare.mjs):
 
 | Tool | Known bugs caught (medium+) | High/critical alarms on clean files |
 | --- | --- | --- |
-| saferico-cli 1.3 | **21 of 21** | 4 |
-| SaferICO engine alone (`--raw`) | 19 of 21 | 14 |
-| Slither 0.11.6 | 10 of 21 | **0** |
+| saferico-cli 1.4 | **27 of 27** | **0** |
+| SaferICO engine alone (`--raw`) | 20 of 27 | 19 |
+| Slither 0.11.6 | 10 of 27 | 1 |
 
-- SaferICO finds more of the labelled bugs; Slither is quieter on correct
-  code. Slither has no detector for a mint with no access control, signature
-  replay or spot-price oracles, which is most of its misses; its checks are
-  matched to bug classes through the table in lib/slither.mjs, so a Slither
-  check that describes the bug under another name could be undercounted.
-- The 4 SaferICO alarms on clean code are a vault's rounding and fee-on-transfer
-  accounting (caveats, but too loud at high) and one signature check on a
-  contract that does everything right. This is where accuracy still lags
-  Slither.
-- SaferICO is pattern-based. On SmartBugs curated it catches 121 of 140,
-  weakest on denial of service (2 of 6), front-running (1 of 4) and access
-  control (10 of 18). Aderyn was not measured.
-- On audited code, 6% of files still carry a critical after the precision
-  pass (12 criticals across 184 files), down from 37%. Not zero.
+On SmartBugs curated (140 labelled bugs): saferico-cli 1.4 catches 138, the
+engine alone 121. Slither was not run on SmartBugs (each file needs its own old
+solc). Aderyn was not measured.
+
+- Six of the 27 fixtures (the `y-` files) were written for the bug classes the
+  1.4 detectors target, so this table is friendlier to SaferICO than an
+  independent set would be. Slither's checks are matched to bug classes
+  through the table in lib/slither.mjs; a Slither check that describes the bug
+  under a name the table does not map is undercounted.
+- Slither reads a real AST and is exact on the data flow it models; SaferICO is
+  pattern-based with a precision pass. The SmartBugs gain in 1.4 is partly
+  in-sample (see bench/RESULTS.md).
+- On audited code, 5% of files still carry a critical (10 of 184), down from
+  37%. Not zero.
 
 ## Sources
 
