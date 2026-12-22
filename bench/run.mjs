@@ -8,7 +8,7 @@
  *                                         no local detectors (the "before")
  *   node bench/run.mjs --json out.json    per-file detail
  *   node bench/run.mjs --md out.md        the summary as markdown
- *   node bench/run.mjs --min-recall 0.9 --max-critical-files 0.15
+ *   node bench/run.mjs --min-recall 0.9 --max-critical-files 0.15 --min-smartbugs 0.95
  *                                         exit 1 when a number moves the wrong way
  *
  * Three sets:
@@ -48,6 +48,7 @@ const MD_OUT = opt("--md");
 const MIN_RECALL = opt("--min-recall") !== null ? Number(opt("--min-recall")) : null;
 const MAX_CRIT_FILES = opt("--max-critical-files") !== null ? Number(opt("--max-critical-files")) : null;
 const MAX_FIXTURE_FP = opt("--max-clean-alarms") !== null ? Number(opt("--max-clean-alarms")) : null;
+const MIN_SB = opt("--min-smartbugs") !== null ? Number(opt("--min-smartbugs")) : null;
 const ENGINE_DIR = opt("--engine-dir");
 const ONLY = opt("--only");
 
@@ -228,5 +229,6 @@ if (JSON_OUT) fs.writeFileSync(JSON_OUT, JSON.stringify(res, null, 2) + "\n");
 let bad = false;
 if (MIN_RECALL !== null && recall !== null && recall < MIN_RECALL) { console.error(`recall ${recall} below ${MIN_RECALL}`); bad = true; }
 if (MAX_CRIT_FILES !== null && critShare !== null && critShare > MAX_CRIT_FILES) { console.error(`critical-file share ${critShare} above ${MAX_CRIT_FILES}`); bad = true; }
+if (MIN_SB !== null && res.smartbugs && res.smartbugs.recall < MIN_SB) { console.error(`SmartBugs recall ${res.smartbugs.recall} below ${MIN_SB}`); bad = true; }
 if (MAX_FIXTURE_FP !== null && cleanAlarms !== null && cleanAlarms > MAX_FIXTURE_FP) { console.error(`clean alarms ${cleanAlarms} above ${MAX_FIXTURE_FP}`); bad = true; }
 process.exitCode = bad ? 1 : 0;

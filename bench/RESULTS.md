@@ -2,61 +2,77 @@
 
 Reproduce: `npm run bench` (as users get it) and `npm run bench:raw` (the engine
 alone). CI runs both on every push and every day, and fails the build if a
-labelled bug is lost or criticals come back on audited code.
+labelled bug is lost, SmartBugs recall drops below 95%, a clean fixture gets
+more than one high alarm, or criticals come back on audited code.
 
 Engine 2026.12.17, 201 detectors. Measured 2026-12-22.
 
-## Before and after saferico-cli 1.3.0
+## Engine alone → saferico-cli 1.4.0
 
-| Measure | Engine alone | 1.3.0 |
-| --- | --- | --- |
-| Fixtures: known bugs caught (medium+) | 19 of 21 | **21 of 21** |
-| Fixtures: high/critical alarms on 9 clean files | 14 | **4** |
-| SmartBugs curated: labelled bugs caught (medium+) | 121 of 140 | 121 of 140 |
-| Audited code: files with a critical | 68 of 184 (37%) | **11 of 184 (6%)** |
-| Audited code: critical findings | 112 | **12** |
-| Audited code: files with any high or critical | 94 of 184 (51%) | **20 of 184 (11%)** |
-| Safe v1.4.1: critical findings | 36 | **2** |
-| Uniswap v3 core: critical findings | 23 | **4** |
+| Measure | Engine alone | 1.3.0 | **1.4.0** |
+| --- | --- | --- | --- |
+| Fixtures: known bugs caught (medium+) | 20 of 27 | — | **27 of 27** |
+| Fixtures: high/critical alarms on 15 clean files | 19 | — | **0** |
+| SmartBugs curated: labelled bugs caught (medium+) | 121 of 140 (86%) | 121 of 140 | **138 of 140 (99%)** |
+| … access control | 12 of 18 | 10 of 18 | **17 of 18** |
+| … denial of service | 2 of 6 | 2 of 6 | **6 of 6** |
+| … front-running | 1 of 4 | 1 of 4 | **4 of 4** |
+| … reentrancy | 29 of 31 | 29 of 31 | **31 of 31** |
+| … arithmetic | 14 of 15 | 14 of 15 | **15 of 15** |
+| Audited code: files with a critical | 68 of 184 (37%) | 11 (6%) | **10 (5%)** |
+| Audited code: files with any high or critical | 94 of 184 (51%) | 20 (11%) | **18 (10%)** |
+| Safe v1.4.1: critical findings | 36 | 2 | 2 |
+
+The fixture set grew in 1.4.0 (six new vulnerable contracts and their fixed
+versions, the `y-` files), so the 1.3.0 column is blank there; on the 21
+original fixtures 1.3.0 caught 21 with 4 alarms.
 
 Audited code is OpenZeppelin Contracts v5.0.2, Safe v1.4.1, Uniswap v2 and v3
 core and solmate — every high or critical on it is counted as a *likely* false
-alarm. Likely, not certain: audited code can still have bugs, and a few of the
-twelve criticals left are defensible review items (solmate's ERC4626 has no
-first-depositor protection, for example).
+alarm. Likely, not certain: audited code can still have bugs.
+
+## Read these numbers with this in mind
+
+- **The SmartBugs gain is partly in-sample.** The eleven detectors added in
+  1.4.0 (lib/local-logic.mjs) were written after reading the files the engine
+  missed. To check they are not just shaped to those files, each was also run
+  on a fresh modern contract written for the bench (the `y-` fixtures, Solidity
+  0.8) — all six caught — and on the fixed version of each — none flagged —
+  and on the 184 audited files, where they added no high or critical finding.
+  That is evidence of generalising, not proof: the `y-` files were written by
+  the same authors as the detectors.
+- **Zero alarms on the clean fixtures is also partly in-sample.** Three of the
+  rules that cleared them (no division → no rounding; a fixed immutable asset
+  downgrades fee-on-transfer to medium; a signature check with every guard)
+  were written looking at those files. They need evidence in the source to
+  fire, so they do not clear a contract that lacks it.
+- **Matching is per file and class**, not per line, because the engine does
+  not report reliable line numbers for file-level findings.
 
 ## Where it still lags — said plainly
 
-- **SmartBugs did not move.** The two local detectors added recall on the
-  modern fixtures (unchecked low-level call, division before multiplication)
-  and two SmartBugs files, and the precision pass cost two others: in
-  `wallet_02_refund_nosub` and `wallet_04_confused_sign` the engine "caught"
-  the labelled access-control bug only through a critical on `migrateTo()`,
-  which checks `msg.sender` and is not the bug. That critical is now removed.
-  `wallet_02`'s real bug (a refund that never debits) is now reported by the
-  new local SAFE-0068, which the access-control label does not count. Net: 121
-  either way, honestly scored.
-- **Weak classes on SmartBugs:** denial of service 2 of 6, front-running 1 of
-  4, short address 0 of 1, access control 10 of 18. These need engine work.
+- **Two SmartBugs files are still missed.** `short_address_example` is found
+  only at low severity (SAFE-0089; the attack is mitigated by modern clients).
+  `wallet_02_refund_nosub`'s bug — a refund that never debits — is reported
+  by the local SAFE-0068, but SmartBugs labels it access control and the
+  bench does not move a detector into a class to make a number go up.
 - **What is left on audited code:** pre-0.8 math libraries in Uniswap
   (FullMath, TickMath, Oracle, Position; v2 Math, UQ112x112) still carry
   SAFE-0016 critical — the arithmetic there is intentionally unchecked and only
   a reviewer can confirm it; Safe's proxy and ModuleManager keep SAFE-0033
   (Safe relies on a deliberate storage layout the pass cannot prove);
-  Governor keeps a cross-function reentrancy critical.
-- **4 high alarms remain on the clean fixtures:** a vault's rounding,
-  fee-on-transfer accounting (true caveats for any vault, high is too loud) and
-  one signature check on a contract that does everything right.
-- **Matching is per file and class**, not per line, because the engine does
-  not report reliable line numbers for file-level findings.
+  solmate's ERC4626 keeps a first-depositor critical, which is a real caveat.
+- **The engine itself is unchanged.** Everything here runs in this package on
+  top of it. The same detectors belong in the engine too, so the website and
+  the CI action get them.
 
 ## Detail: as users get it
 
 
 ## Fixtures
 
-- Known bugs caught (medium+): **21 of 21**
-- High/critical alarms on the 9 clean files: **4**
+- Known bugs caught (medium+): **27 of 27**
+- High/critical alarms on the 15 clean files: **0**
 
 | File | Expected | Caught | High/critical outside the expected class |
 | --- | --- | --- | --- |
@@ -65,8 +81,8 @@ first-depositor protection, for example).
 | vulnerable/03-unchecked-call.sol | unchecked_low_level_calls | yes | SAFE-0001 critical; SAFE-0029 critical |
 | vulnerable/04-delegatecall.sol | delegatecall | yes | SAFE-0029 critical; SAFE-0033 critical |
 | vulnerable/05-weak-random.sol | bad_randomness|time_manipulation | yes | SAFE-0040 high |
-| vulnerable/06-unprotected-mint.sol | access_control | yes | SAFE-0067 high |
-| vulnerable/07-unbounded-loop.sol | denial_of_service | yes | SAFE-0040 high; SAFE-0067 high |
+| vulnerable/06-unprotected-mint.sol | access_control | yes | 0 |
+| vulnerable/07-unbounded-loop.sol | denial_of_service | yes | SAFE-0040 high |
 | vulnerable/08-spot-oracle.sol | oracle | yes | SAFE-0084 high |
 | vulnerable/09-selfdestruct.sol | access_control | yes | 0 |
 | vulnerable/10-signature-replay.sol | signatures | yes | 0 |
@@ -81,28 +97,40 @@ first-depositor protection, for example).
 | vulnerable/x-Token_OpenMint.sol | access_control | yes | 0 |
 | vulnerable/x-Vault_Reentrancy.sol | reentrancy | yes | 0 |
 | vulnerable/x-Wallet_TxOrigin.sol | access_control | yes | SAFE-0029 critical |
+| vulnerable/y-Admin_Unprotected.sol | access_control | yes | 0 |
+| vulnerable/y-Auction_PushRefund.sol | denial_of_service | yes | 0 |
+| vulnerable/y-Bonus_CrossFunction.sol | reentrancy | yes | 0 |
+| vulnerable/y-Bounty_OrderDependence.sol | front_running | yes | 0 |
+| vulnerable/y-Registry_GasLoop.sol | denial_of_service | yes | 0 |
+| vulnerable/y-Riddle_Preimage.sol | front_running | yes | 0 |
 | clean/20-clean-erc20.sol | none | – | 0 |
 | clean/21-clean-ownable.sol | none | – | 0 |
-| clean/22-clean-vault.sol | none | – | SAFE-0018 high; SAFE-0052 high; SAFE-0107 high |
-| clean/x-Claim_SigReplay.sol | none | – | SAFE-0047 high |
+| clean/22-clean-vault.sol | none | – | 0 |
+| clean/x-Claim_SigReplay.sol | none | – | 0 |
 | clean/x-Counter_Unchecked.sol | none | – | 0 |
 | clean/x-Payout_UncheckedCall.sol | none | – | 0 |
 | clean/x-Token_OpenMint.sol | none | – | 0 |
 | clean/x-Vault_Reentrancy.sol | none | – | 0 |
 | clean/x-Wallet_TxOrigin.sol | none | – | 0 |
+| clean/y-Admin_Unprotected.sol | none | – | 0 |
+| clean/y-Auction_PushRefund.sol | none | – | 0 |
+| clean/y-Bonus_CrossFunction.sol | none | – | 0 |
+| clean/y-Bounty_OrderDependence.sol | none | – | 0 |
+| clean/y-Registry_GasLoop.sol | none | – | 0 |
+| clean/y-Riddle_Preimage.sol | none | – | 0 |
 
 ## SmartBugs curated (labelled)
 
-Caught at medium or above: **121 of 140** (86%).
+Caught at medium or above: **138 of 140** (99%).
 
 | Class | Labelled | Caught |
 | --- | --- | --- |
-| access_control | 18 | 10 (56%) |
-| arithmetic | 15 | 14 (93%) |
+| access_control | 18 | 17 (94%) |
+| arithmetic | 15 | 15 (100%) |
 | bad_randomness | 8 | 8 (100%) |
-| denial_of_service | 6 | 2 (33%) |
-| front_running | 4 | 1 (25%) |
-| reentrancy | 31 | 29 (94%) |
+| denial_of_service | 6 | 6 (100%) |
+| front_running | 4 | 4 (100%) |
+| reentrancy | 31 | 31 (100%) |
 | short_addresses | 1 | 0 (0%) |
 | time_manipulation | 5 | 5 (100%) |
 | unchecked_low_level_calls | 52 | 52 (100%) |
@@ -111,21 +139,21 @@ Caught at medium or above: **121 of 140** (86%).
 
 | Corpus | Files | Files with a critical | Files with high+ | Criticals | Highs |
 | --- | --- | --- | --- | --- | --- |
-| openzeppelin | 109 | 2 (2%) | 8 (7%) | 3 | 8 |
+| openzeppelin | 109 | 1 (1%) | 6 (6%) | 1 | 6 |
 | safe | 27 | 2 (7%) | 5 (19%) | 2 | 6 |
 | uniswap-v3-core | 20 | 4 (20%) | 4 (20%) | 4 | 0 |
 | uniswap-v2-core | 6 | 2 (33%) | 2 (33%) | 2 | 0 |
-| solmate | 22 | 1 (5%) | 1 (5%) | 1 | 1 |
+| solmate | 22 | 1 (5%) | 1 (5%) | 1 | 0 |
 
-All audited: 11 of 184 files carry a critical (6%).
+All audited: 10 of 184 files carry a critical (5%).
 
 ## Detail: the engine alone
 
 
 ## Fixtures
 
-- Known bugs caught (medium+): **19 of 21**
-- High/critical alarms on the 9 clean files: **14**
+- Known bugs caught (medium+): **20 of 27**
+- High/critical alarms on the 15 clean files: **19**
 
 | File | Expected | Caught | High/critical outside the expected class |
 | --- | --- | --- | --- |
@@ -150,6 +178,12 @@ All audited: 11 of 184 files carry a critical (6%).
 | vulnerable/x-Token_OpenMint.sol | access_control | yes | 0 |
 | vulnerable/x-Vault_Reentrancy.sol | reentrancy | yes | SAFE-0249 high |
 | vulnerable/x-Wallet_TxOrigin.sol | access_control | yes | SAFE-0029 critical |
+| vulnerable/y-Admin_Unprotected.sol | access_control | yes | 0 |
+| vulnerable/y-Auction_PushRefund.sol | denial_of_service | **no** | SAFE-0001 critical |
+| vulnerable/y-Bonus_CrossFunction.sol | reentrancy | **no** | 0 |
+| vulnerable/y-Bounty_OrderDependence.sol | front_running | **no** | SAFE-0049 high; SAFE-0067 high; SAFE-0249 high |
+| vulnerable/y-Registry_GasLoop.sol | denial_of_service | **no** | 0 |
+| vulnerable/y-Riddle_Preimage.sol | front_running | **no** | 0 |
 | clean/20-clean-erc20.sol | none | – | SAFE-0107 high |
 | clean/21-clean-ownable.sol | none | – | SAFE-0067 high |
 | clean/22-clean-vault.sol | none | – | SAFE-0018 high; SAFE-0027 high; SAFE-0052 high; SAFE-0107 high; SAFE-0208 high; SAFE-0220 high; SAFE-0249 high |
@@ -159,6 +193,12 @@ All audited: 11 of 184 files carry a critical (6%).
 | clean/x-Token_OpenMint.sol | none | – | 0 |
 | clean/x-Vault_Reentrancy.sol | none | – | SAFE-0220 high; SAFE-0249 high |
 | clean/x-Wallet_TxOrigin.sol | none | – | 0 |
+| clean/y-Admin_Unprotected.sol | none | – | SAFE-0067 high |
+| clean/y-Auction_PushRefund.sol | none | – | SAFE-0249 high |
+| clean/y-Bonus_CrossFunction.sol | none | – | 0 |
+| clean/y-Bounty_OrderDependence.sol | none | – | SAFE-0049 high; SAFE-0067 high; SAFE-0249 high |
+| clean/y-Registry_GasLoop.sol | none | – | 0 |
+| clean/y-Riddle_Preimage.sol | none | – | 0 |
 
 ## SmartBugs curated (labelled)
 

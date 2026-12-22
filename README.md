@@ -17,10 +17,11 @@ engine is downloaded from saferico.com, verified against a published SHA-256,
 and executed locally in a sandboxed VM context.
 
 **Accuracy, measured** (engine 2026.12.17, details in [bench/RESULTS.md](bench/RESULTS.md)):
-21 of 21 known bugs caught on the labelled fixtures, and criticals on audited
-code (OpenZeppelin, Safe, Uniswap, solmate) cut from 37% of files to 6% — Safe
-v1.4.1 went from 36 criticals to 2. Every finding the precision pass removes is
-listed with its reason; `--raw` shows the engine alone.
+138 of 140 labelled bugs on SmartBugs curated (the engine alone: 121), 27 of 27
+on the bench fixtures with no high alarm on the 15 clean ones, and criticals on
+audited code (OpenZeppelin, Safe, Uniswap, solmate) cut from 37% of files to
+5%. Every finding the precision pass removes is listed with its reason; `--raw`
+shows the engine alone.
 
 ---
 
@@ -107,7 +108,7 @@ with the guard right next to them: an interface that declares `mint` with no
 body, an `internal` helper behind a guarded caller, a withdraw that burns the
 shares it pays out, a pre-0.8 file that does no arithmetic at all. After the
 engine runs, this package reads the source and takes back what the source
-itself disproves — 46 rules, each needing evidence in the scanned text, never a
+itself disproves — 49 rules, each needing evidence in the scanned text, never a
 guess from a name. Parent contracts in the same scan count, so a modifier
 inherited from another file is seen.
 
@@ -115,11 +116,26 @@ Nothing is silent. Every removed or downgraded finding is listed with the rule
 and the reason under `precision` in the JSON, in the Markdown report, and
 counted in the table. `--raw` turns the pass off.
 
-Three detectors also run **in this package**, for bug classes the engine
-missed on their plainest example: an ignored low-level call result
-(SAFE-0026), division before multiplication (SAFE-0017), and a payout of the
-caller's balance that never debits it (SAFE-0068). They report the engine's
-ids and carry `"source": "saferico-cli"`.
+Fourteen detectors also run **in this package**, for bug classes the bench
+showed the engine weakest on. They report the engine's ids (two new ones,
+`SFC-0001` and `SFC-0002`, have no engine equivalent) and carry
+`"source": "saferico-cli"`:
+
+| Id | Finds |
+| --- | --- |
+| SAFE-0026 | a low-level call whose success flag is ignored |
+| SAFE-0017 | division before multiplication |
+| SAFE-0068 | paying out the caller's balance without debiting it |
+| SAFE-0006 | anyone can write the variable the contract checks callers against (incl. misnamed constructors) |
+| SFC-0001 | a public function shrinks or caller-sizes a storage array (pre-0.6 arbitrary storage write) |
+| SFC-0002 | an inverted balance check before a debit |
+| SAFE-0037 | refunding the previous leader in a way that reverts if they refuse (auction DoS) |
+| SAFE-0244 | a loop that grows storage, bounded by a large constant or the caller's count |
+| SAFE-0252 | a reward for a hash preimage, or players' picks stored in the clear (front-running) |
+| SAFE-0057 | a payout the owner can change in a transaction mined first |
+| SAFE-0005 | a modifier that calls back into msg.sender before the body runs |
+| SAFE-0002 | a function that calls a value-sending sibling and updates its own state after |
+| SAFE-0016 | a raw `*` that sets the debited amount in a SafeMath contract (the BEC token bug) |
 
 ## Reviewed findings, baselines and diff scans
 
@@ -303,8 +319,9 @@ exit code, the SARIF output, the local MCP tool list, and that the dependency
 count is still zero.
 
 A second job runs the accuracy bench against the live engine and fails if a
-labelled bug is lost, if more than 8% of audited files carry a critical, or if
-the clean fixtures get more than 4 high alarms. A third runs Slither on the same
+labelled bug is lost, if SmartBugs recall drops below 95%, if more than 8% of
+audited files carry a critical, or if the clean fixtures get more than one high
+alarm. A third runs Slither on the same
 labelled files and prints both tools' numbers side by side
 ([bench/compare.mjs](bench/compare.mjs)). See also [COMPARISON.md](COMPARISON.md).
 

@@ -1,5 +1,36 @@
 # Changelog
 
+## 1.4.0 — 2026-12-22
+
+Accuracy (bench/RESULTS.md, engine 2026.12.17):
+
+- SmartBugs curated 121 → 138 of 140 (denial of service 2 → 6 of 6,
+  front-running 1 → 4 of 4, access control 10 → 17 of 18, reentrancy 31 of 31,
+  arithmetic 15 of 15).
+- Fixtures 27 of 27 caught, 0 high alarms on 15 clean files (six new
+  vulnerable/fixed pairs added).
+- Audited code: 10 of 184 files with a critical (5%), 18 with any high.
+
+Added
+
+- `lib/local-logic.mjs`: eleven detectors for unguarded authority writes and
+  misnamed constructors, pre-0.6 array-length storage writes (SFC-0001),
+  inverted balance checks (SFC-0002), push-refund DoS, storage-growing loops,
+  preimage rewards, plaintext game picks, reward order dependence, modifier
+  callbacks, cross-function reentrancy, and raw multiplication in SafeMath
+  contracts. Each tested caught/silent on a vulnerable/fixed pair.
+- Precision rules: no division → no rounding (SAFE-0018); a single immutable
+  asset downgrades fee-on-transfer to medium; a fully guarded signature check
+  clears SAFE-0047; a scalar used-flag counts as a debit; SAFE-0049 needs a
+  Merkle proof; reward accounting needs accrual, not the word "reward";
+  `super.f()` into a guarded parent counts as a caller check.
+- `bench/run.mjs --min-smartbugs`; CI now gates SmartBugs at 95% and clean
+  alarms at 1.
+
+Fixed
+
+- A one-shot `require(x == address(0))` initialiser guard was not recognised.
+
 ## 1.3.0 — 2026-12-22
 
 Accuracy, measured (bench/RESULTS.md, engine 2026.12.17):

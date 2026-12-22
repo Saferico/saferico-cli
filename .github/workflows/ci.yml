@@ -194,7 +194,7 @@ jobs:
       - name: Engine alone (the before)
         run: node bench/run.mjs --raw --md raw.md
       - name: As users get it — gated
-        run: node bench/run.mjs --md refined.md --min-recall 0.95 --max-critical-files 0.08 --max-clean-alarms 4
+        run: node bench/run.mjs --md refined.md --min-recall 0.95 --min-smartbugs 0.95 --max-critical-files 0.08 --max-clean-alarms 1
       - name: Summary
         if: always()
         run: |

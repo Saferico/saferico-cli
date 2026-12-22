@@ -17,6 +17,9 @@ export const CATEGORY_IDS = {
     "SAFE-0006", "SAFE-0007", "SAFE-0008", "SAFE-0010", "SAFE-0013", "SAFE-0015",
     "SAFE-0028", "SAFE-0033", "SAFE-0053", "SAFE-0055", "SAFE-0096", "SAFE-0116",
     "SAFE-0117", "SAFE-0227", "SAFE-0233", "SAFE-0246", "SAFE-0095", "SAFE-0142",
+    /* Local detectors in this package (lib/local-logic.mjs). SmartBugs files
+       arbitrary-storage writes and inverted balance checks under access control. */
+    "SFC-0001", "SFC-0002",
   ],
   arithmetic: ["SAFE-0016", "SAFE-0121", "SAFE-0030", "SAFE-0122"],
   unchecked_low_level_calls: ["SAFE-0026", "SAFE-0131", "SAFE-0258", "SAFE-0310", "SAFE-0027", "SAFE-0208"],

@@ -1,6 +1,6 @@
 {
   "name": "saferico",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "description": "Solidity security scanning that runs on YOUR machine \u2014 your source is never uploaded. 201 engine detectors plus a precision pass that removes what the source disproves, inline suppressions, baselines, diff scans, Markdown/SARIF/GitHub reports, optional Slither cross-check, and a local MCP server.",
   "type": "module",
   "license": "MIT",
