@@ -22,12 +22,15 @@ Engine 2026.12.17, 201 detectors. Measured 2026-12-22 (1.4.0) and 2026-12-23 (1.
 | Audited code: files with a critical | 68 of 184 (37%) | 11 (6%) | 10 (5%) | **6 (3%)** |
 | Audited code: files with any high or critical | 94 of 184 (51%) | 20 (11%) | 18 (10%) | **14 (8%)** |
 | Safe v1.4.1: critical findings | 36 | 2 | 2 | 2 |
-| SolidiFI: injected bugs found, per line (any severity) | 10%* | — | 10% | **97%** |
-| SolidiFI: … at medium or above | 10%* | — | 10% | **86%** |
+| SolidiFI: injected bugs found, per line (any severity) | 15%* | — | 10% | **97%** |
+| SolidiFI: … at medium or above | 15%* | — | 10% | **86%** |
 
 \* The engine alone and 1.4.0 report one finding per class per contract, so
 on SolidiFI they point at one of the 27 injected bugs of a type, not all 27.
-1.5.0 lists every instance on its line (`locations`). bench/solidifi.mjs has
+1.4.0 is below the engine alone here because its precision pass drops the
+engine's per-function send()/transfer() reentrancy findings, which SolidiFI
+counts as bugs. 1.5.0 lists every instance on its line (`locations`), and
+reports those sends at low as SFC-0003. bench/solidifi.mjs has
 the per-type table, and COMPARISON.md compares it with Slither from the same
 CI run.
 
