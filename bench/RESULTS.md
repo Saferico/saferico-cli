@@ -5,23 +5,31 @@ alone). CI runs both on every push and every day, and fails the build if a
 labelled bug is lost, SmartBugs recall drops below 95%, a clean fixture gets
 more than one high alarm, or criticals come back on audited code.
 
-Engine 2026.12.17, 201 detectors. Measured 2026-12-22.
+Engine 2026.12.17, 201 detectors. Measured 2026-12-22 (1.4.0) and 2026-12-23 (1.5.0), on GitHub CI.
 
-## Engine alone → saferico-cli 1.4.0
+## Engine alone → saferico-cli 1.5.0
 
-| Measure | Engine alone | 1.3.0 | **1.4.0** |
-| --- | --- | --- | --- |
-| Fixtures: known bugs caught (medium+) | 20 of 27 | — | **27 of 27** |
-| Fixtures: high/critical alarms on 15 clean files | 19 | — | **0** |
-| SmartBugs curated: labelled bugs caught (medium+) | 121 of 140 (86%) | 121 of 140 | **138 of 140 (99%)** |
-| … access control | 12 of 18 | 10 of 18 | **17 of 18** |
-| … denial of service | 2 of 6 | 2 of 6 | **6 of 6** |
-| … front-running | 1 of 4 | 1 of 4 | **4 of 4** |
-| … reentrancy | 29 of 31 | 29 of 31 | **31 of 31** |
-| … arithmetic | 14 of 15 | 14 of 15 | **15 of 15** |
-| Audited code: files with a critical | 68 of 184 (37%) | 11 (6%) | **10 (5%)** |
-| Audited code: files with any high or critical | 94 of 184 (51%) | 20 (11%) | **18 (10%)** |
-| Safe v1.4.1: critical findings | 36 | 2 | 2 |
+| Measure | Engine alone | 1.3.0 | 1.4.0 | **1.5.0** |
+| --- | --- | --- | --- | --- |
+| Fixtures: known bugs caught (medium+) | 20 of 27 | — | 27 of 27 | **27 of 27** |
+| Fixtures: high/critical alarms on 15 clean files | 19 | — | 0 | **0** |
+| SmartBugs curated: labelled bugs caught (medium+) | 121 of 140 (86%) | 121 of 140 | 138 of 140 | **138 of 140 (99%)** |
+| … access control | 12 of 18 | 10 of 18 | 17 of 18 | **17 of 18** |
+| … denial of service | 2 of 6 | 2 of 6 | 6 of 6 | **6 of 6** |
+| … front-running | 1 of 4 | 1 of 4 | 4 of 4 | **4 of 4** |
+| … reentrancy | 29 of 31 | 29 of 31 | 31 of 31 | **31 of 31** |
+| … arithmetic | 14 of 15 | 14 of 15 | 15 of 15 | **15 of 15** |
+| Audited code: files with a critical | 68 of 184 (37%) | 11 (6%) | 10 (5%) | **6 (3%)** |
+| Audited code: files with any high or critical | 94 of 184 (51%) | 20 (11%) | 18 (10%) | **14 (8%)** |
+| Safe v1.4.1: critical findings | 36 | 2 | 2 | 2 |
+| SolidiFI: injected bugs found, per line (any severity) | 10%* | — | 10% | **97%** |
+| SolidiFI: … at medium or above | 10%* | — | 10% | **86%** |
+
+\* The engine alone and 1.4.0 report one finding per class per contract, so
+on SolidiFI they point at one of the 27 injected bugs of a type, not all 27.
+1.5.0 lists every instance on its line (`locations`). bench/solidifi.mjs has
+the per-type table, and COMPARISON.md compares it with Slither from the same
+CI run.
 
 The fixture set grew in 1.4.0 (six new vulnerable contracts and their fixed
 versions, the `y-` files), so the 1.3.0 column is blank there; on the 21
@@ -46,8 +54,13 @@ alarm. Likely, not certain: audited code can still have bugs.
   downgrades fee-on-transfer to medium; a signature check with every guard)
   were written looking at those files. They need evidence in the source to
   fire, so they do not clear a contract that lacks it.
-- **Matching is per file and class**, not per line, because the engine does
-  not report reliable line numbers for file-level findings.
+- **Matching on SmartBugs and the fixtures is per file and class**, not per
+  line. SolidiFI is per line: a bug counts only when a finding points into it.
+- **SolidiFI measures recall, not precision.** Its host contracts are real
+  Etherscan code. saferico-cli also points at 309 lines outside the injected
+  bugs, and some of those are real issues. The overflow and timestamp locators
+  were checked against that list: SafeMath's own `c = a * b`, invariant
+  asserts and subtractions bounded by a require are not located.
 
 ## Where it still lags — said plainly
 
@@ -56,15 +69,19 @@ alarm. Likely, not certain: audited code can still have bugs.
   `wallet_02_refund_nosub`'s bug — a refund that never debits — is reported
   by the local SAFE-0068, but SmartBugs labels it access control and the
   bench does not move a detector into a class to make a number go up.
-- **What is left on audited code:** pre-0.8 math libraries in Uniswap
-  (FullMath, TickMath, Oracle, Position; v2 Math, UQ112x112) still carry
-  SAFE-0016 critical — the arithmetic there is intentionally unchecked and only
-  a reviewer can confirm it; Safe's proxy and ModuleManager keep SAFE-0033
+- **What is left on audited code:** Uniswap v3's Oracle and Position
+  libraries still carry SAFE-0016 critical. They take storage, so the 1.5.0
+  rule for pure math libraries (FullMath, TickMath, v2 Math, UQ112x112, now
+  medium) does not cover them. Governor keeps a file-level cross-function
+  reentrancy critical; Safe's proxy and ModuleManager keep SAFE-0033
   (Safe relies on a deliberate storage layout the pass cannot prove);
   solmate's ERC4626 keeps a first-depositor critical, which is a real caveat.
-- **The engine itself is unchanged.** Everything here runs in this package on
-  top of it. The same detectors belong in the engine too, so the website and
-  the CI action get them.
+- **Timestamp: 82% on SolidiFI.** Most of the rest are deploy-time
+  `uint t = block.timestamp;` state initialisers, which this does not flag
+  because they decide nothing.
+- **The hosted engine is not updated yet.** saferico_saas PR #2 carries this
+  package's precision pass, local detectors and locations, and waits for the
+  release key to sign the engine version.
 
 ## Detail: as users get it
 
