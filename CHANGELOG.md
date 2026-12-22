@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- `scripts/engine-pack.mjs` builds the precision pass and the local detectors
+  as one plain-script block for the hosted engine, so the website, the
+  Telegram app and the CI runner get the same filtering the CLI applies.
+- The CLI now asks the engine for its raw answer (`analyze(src, {raw: true})`)
+  and applies its own pass with the cross-file project index. An engine that
+  already carries the pack therefore gives the CLI the same results as before;
+  older engines ignore the argument.
+
 ## 1.4.0 — 2026-12-22
 
 Accuracy (bench/RESULTS.md, engine 2026.12.17):
