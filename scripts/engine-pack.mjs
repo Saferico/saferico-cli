@@ -4,8 +4,8 @@
  * plain-script block that the hosted engine (saferico_saas upload/sfi-engine.js
  * and scan.html's inline copy) can carry inside its own IIFE.
  *
- * One source of truth: lib/solidity, lib/precision, lib/local-logic and
- * lib/local are rewritten module by module into function scopes (their names
+ * One source of truth: lib/solidity, lib/precision, lib/local-logic,
+ * lib/local and lib/locate are rewritten module by module into function scopes (their names
  * overlap, so they cannot share one), and the glue below maps the engine's
  * finding shape onto the CLI's and back.
  *
@@ -18,7 +18,7 @@ import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const ORDER = ["solidity", "precision", "local-logic", "local"];
+const ORDER = ["solidity", "precision", "local-logic", "local", "locate"];
 const PKG = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8"));
 
 let rev = "";
@@ -70,6 +70,49 @@ const GLUE = String.raw`
     return 1;
   }
 
+  /* Every instance on its own line (lib/locate.mjs), as saferico-cli's
+     attachLocations does: an instance joins the finding of its class in the
+     same function, else a file-level one; otherwise it becomes a finding for
+     its function, through the precision pass. Only ids the database carries. */
+  function attach(findings, source, db) {
+    let found;
+    try { found = M.locate.locate(M.solidity.parse(source)); } catch (e) { return { findings: findings, dropped: [], downgraded: [] }; }
+    const fresh = new Map();
+    found.forEach(function (x) {
+      const c = M.locate.CLASSES[x.cls];
+      if (!c) return;
+      const mine = findings.filter(function (f) { return c.ids.indexOf(f.id) >= 0; });
+      const target = mine.find(function (f) { return f.fn && f.fn === x.fn; }) || mine.find(function (f) { return !f.fn; }) || (c.sev ? mine[0] : null);
+      if (target) { (target.locations = target.locations || []).push({ line: x.line, fn: x.fn, note: x.note }); return; }
+      const meta = c.create && db[c.create];
+      if (!meta) return;
+      const key = c.create + "|" + x.fn;
+      if (!fresh.has(key)) {
+        fresh.set(key, {
+          sev: c.sev || meta.s, id: c.create, swc: meta.w, cwe: meta.cwe, category: meta.c,
+          title: meta.t, status: "detected", detail: x.note, description: meta.d,
+          remediation: "", fixCode: meta.fix, poc: meta.poc || "", references: meta.ref,
+          fn: x.fn, alsoMatched: [], line: x.line, file: "source.sol", source: "precision-pack", locations: [],
+        });
+      }
+      fresh.get(key).locations.push({ line: x.line, fn: x.fn, note: x.note });
+    });
+    let dropped = [], downgraded = [];
+    if (fresh.size) {
+      const out = M.precision.refine(Array.from(fresh.values()), source, null);
+      findings = findings.concat(out.kept);
+      dropped = out.dropped; downgraded = out.downgraded;
+    }
+    findings.forEach(function (f) {
+      if (!f.locations) return;
+      const byLine = new Map();
+      f.locations.forEach(function (l) { if (!byLine.has(l.line)) byLine.set(l.line, l); });
+      f.locations = Array.from(byLine.values()).sort(function (a, b) { return a.line - b.line; });
+      if (!f.fn && (!f.line || f.line <= 1)) f.line = f.locations[0].line;
+    });
+    return { findings: findings, dropped: dropped, downgraded: downgraded };
+  }
+
   /**
    * Add the local detectors' findings and run the precision pass over one
    * file's engine findings. Only ids the database carries are added, so every
@@ -98,6 +141,10 @@ const GLUE = String.raw`
       });
     });
     const out = M.precision.refine(work, source, null);
+    const loc = attach(out.kept, source, db);
+    out.kept = loc.findings;
+    out.dropped = out.dropped.concat(loc.dropped);
+    out.downgraded = out.downgraded.concat(loc.downgraded);
     const findings = out.kept.map(function (f) {
       const g = Object.assign({}, f);
       delete g.file;
