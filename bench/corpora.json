@@ -15,7 +15,12 @@
       "tag": "v5.0.2",
       "license": "MIT",
       "dir": "contracts",
-      "exclude": ["mocks/**", "**/mocks/**", "interfaces/**", "**/I[A-Z]*.sol"]
+      "exclude": [
+        "mocks/**",
+        "**/mocks/**",
+        "interfaces/**",
+        "**/I[A-Z]*.sol"
+      ]
     },
     "safe": {
       "kind": "audited",
@@ -24,7 +29,11 @@
       "tag": "v1.4.1",
       "license": "LGPL-3.0",
       "dir": "contracts",
-      "exclude": ["test/**", "examples/**", "interfaces/**"]
+      "exclude": [
+        "test/**",
+        "examples/**",
+        "interfaces/**"
+      ]
     },
     "uniswap-v3-core": {
       "kind": "audited",
@@ -32,7 +41,10 @@
       "commit": "5ea68a77cb541c6b3812df783be71ba8c081e25f",
       "license": "BUSL-1.1 / GPL-2.0",
       "dir": "contracts",
-      "exclude": ["test/**", "interfaces/**"]
+      "exclude": [
+        "test/**",
+        "interfaces/**"
+      ]
     },
     "uniswap-v2-core": {
       "kind": "audited",
@@ -40,7 +52,10 @@
       "commit": "6a9e7c97860676e0992f22a49665760444c1cdf5",
       "license": "GPL-3.0",
       "dir": "contracts",
-      "exclude": ["test/**", "interfaces/**"]
+      "exclude": [
+        "test/**",
+        "interfaces/**"
+      ]
     },
     "solmate": {
       "kind": "audited",
@@ -48,7 +63,17 @@
       "commit": "eaa7041378f9a6c12f943de08a6c41b31a9870fc",
       "license": "AGPL-3.0",
       "dir": "src",
-      "exclude": ["test/**"]
+      "exclude": [
+        "test/**"
+      ]
+    },
+    "solidifi": {
+      "kind": "injected",
+      "repo": "https://github.com/DependableSystemsLab/SolidiFI-benchmark",
+      "commit": "72ab2fc54b3f69f86692bbbd327b42659fb73612",
+      "license": "contracts from Etherscan, original licences; see the repo LICENSE",
+      "dir": "buggy_contracts",
+      "note": "350 contracts with 9,369 injected bugs of 7 types; BugLog_N.csv gives each bug line and length (Ghaleb & Pattabiraman, ISSTA 2020)"
     }
   }
 }

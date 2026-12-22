@@ -108,7 +108,7 @@ with the guard right next to them: an interface that declares `mint` with no
 body, an `internal` helper behind a guarded caller, a withdraw that burns the
 shares it pays out, a pre-0.8 file that does no arithmetic at all. After the
 engine runs, this package reads the source and takes back what the source
-itself disproves — 49 rules, each needing evidence in the scanned text, never a
+itself disproves — 51 rules, each needing evidence in the scanned text, never a
 guess from a name. Parent contracts in the same scan count, so a modifier
 inherited from another file is seen.
 
@@ -136,6 +136,36 @@ showed the engine weakest on. They report the engine's ids (two new ones,
 | SAFE-0005 | a modifier that calls back into msg.sender before the body runs |
 | SAFE-0002 | a function that calls a value-sending sibling and updates its own state after |
 | SAFE-0016 | a raw `*` that sets the debited amount in a SafeMath contract (the BEC token bug) |
+
+## Every instance, on its line
+
+The engine reports per class: "this contract has an unchecked send". This
+package then finds every instance of the classes where an instance is a
+statement you can point at, and lists them under the finding's `locations`:
+
+| Class | An instance is |
+| --- | --- |
+| reentrancy (SAFE-0001) | a low-level call that pays ether before the function writes state |
+| SFC-0003, low | the same with send() or transfer(): the 2,300-gas stipend makes it hard to exploit today, not impossible |
+| unchecked call (SAFE-0026) | a send() or call() whose result is discarded, never read, or checked by an empty or always-true branch |
+| unprotected payout (SAFE-0006) | a public function that pays a fixed amount, or the contract's balance, to its caller or a parameter, with no access check and no per-caller accounting |
+| timestamp (SAFE-0065) | a comparison or modulo on the block timestamp, also through a local |
+| ordering (SAFE-0057) | a payout to, or of, a state variable another public function sets, and that setter |
+| overflow (SAFE-0016) | raw `+ - *` before 0.8, outside SafeMath, with no bound check on it |
+| tx.origin (SAFE-0007) | tx.origin compared for authority (not the EOA check against msg.sender) |
+
+The table prints them (`also at lines …`), SARIF carries them as
+`relatedLocations` so the Security tab steps through them under one alert,
+and the GitHub annotation names them. Where no finding describes a class yet,
+each function with an instance gets its own finding, and that finding goes
+through the precision pass like any other, so a guard next to the shape still
+counts. An overflow instance never becomes a new critical: where the engine
+said nothing, it is a medium.
+
+On SolidiFI, the benchmark the static-analysis papers use (9,369 bugs injected
+into 350 contracts, each with its line), this takes per-bug recall from 10% to
+97% at any severity and 86% at medium or above; bench/solidifi.mjs reproduces
+it, and CI runs Slither on the same files.
 
 ## Reviewed findings, baselines and diff scans
 

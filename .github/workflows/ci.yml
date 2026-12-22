@@ -194,7 +194,7 @@ jobs:
       - name: Engine alone (the before)
         run: node bench/run.mjs --raw --md raw.md
       - name: As users get it — gated
-        run: node bench/run.mjs --md refined.md --min-recall 0.95 --min-smartbugs 0.95 --max-critical-files 0.08 --max-clean-alarms 1
+        run: node bench/run.mjs --md refined.md --min-recall 0.95 --min-smartbugs 0.95 --max-critical-files 0.04 --max-clean-alarms 1
       - name: Summary
         if: always()
         run: |
@@ -218,3 +218,44 @@ jobs:
       - run: node bench/compare.mjs --md compare.md
       - if: always()
         run: cat compare.md >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || true
+
+  # SolidiFI (ISSTA 2020): 9,369 bugs injected into 350 real contracts, each
+  # with its line. Recall is per bug, not per file: a finding counts only when
+  # it points into the bug's lines. Gated on SaferICO; Slither is measured in
+  # the same run, informationally, because it installs a competitor.
+  solidifi:
+    name: SolidiFI per-bug recall
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: SaferICO — gated
+        run: node bench/solidifi.mjs --md solidifi.md --min-recall 0.8
+      - name: Summary
+        if: always()
+        run: cat solidifi.md >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || true
+
+  solidifi-slither:
+    name: SolidiFI — SaferICO vs Slither
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pipx install slither-analyzer
+      - run: node bench/solidifi.mjs --with-slither --md solidifi-vs-slither.md --json solidifi-vs-slither.json
+      - if: always()
+        run: cat solidifi-vs-slither.md >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || true
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: solidifi-vs-slither
+          path: solidifi-vs-slither.*

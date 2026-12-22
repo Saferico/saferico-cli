@@ -12,7 +12,7 @@
  * for.
  */
 export const CATEGORY_IDS = {
-  reentrancy: ["SAFE-0001", "SAFE-0002", "SAFE-0003", "SAFE-0004", "SAFE-0005", "SAFE-0147", "SAFE-0305"],
+  reentrancy: ["SAFE-0001", "SAFE-0002", "SAFE-0003", "SAFE-0004", "SAFE-0005", "SAFE-0147", "SAFE-0305", "SFC-0003"],
   access_control: [
     "SAFE-0006", "SAFE-0007", "SAFE-0008", "SAFE-0010", "SAFE-0013", "SAFE-0015",
     "SAFE-0028", "SAFE-0033", "SAFE-0053", "SAFE-0055", "SAFE-0096", "SAFE-0116",

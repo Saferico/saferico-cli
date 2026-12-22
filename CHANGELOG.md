@@ -1,14 +1,42 @@
 # Changelog
 
-## Unreleased
+## 1.5.0 — 2026-12-23
 
+Accuracy (engine 2026.12.17, measured locally; CI reruns it):
+
+- SolidiFI per-bug recall, 9,369 injected bugs: 10% → 97% at any severity,
+  86% at medium or above (reentrancy, unchecked calls, unprotected payouts,
+  ordering, overflow and tx.origin each 94–100% at any severity; timestamp
+  82%, the rest being deploy-time `= block.timestamp` initialisers this does
+  not flag).
+- Audited code: 10 → 6 of 184 files with a critical (3%), 18 → 14 with any
+  high. Fixtures 27 of 27 with 0 clean alarms and SmartBugs 138 of 140 are
+  unchanged.
+
+Added
+
+- `lib/locate.mjs`: every instance of eight classes on its own line, listed
+  under each finding's `locations`, in the table, as SARIF
+  `relatedLocations` and in GitHub annotations. A class with no finding gets
+  one per function, through the precision pass.
+- SFC-0003, low: state written after a send()/transfer().
+- `bench/solidifi.mjs` and two CI jobs: SolidiFI recall, gated at 80%, and the
+  same run with Slither installed.
+- Precision rule `pure-math-library`: SAFE-0016 in a library of internal pure
+  functions is medium, not critical.
 - `scripts/engine-pack.mjs` builds the precision pass and the local detectors
-  as one plain-script block for the hosted engine, so the website, the
-  Telegram app and the CI runner get the same filtering the CLI applies.
-- The CLI now asks the engine for its raw answer (`analyze(src, {raw: true})`)
-  and applies its own pass with the cross-file project index. An engine that
-  already carries the pack therefore gives the CLI the same results as before;
-  older engines ignore the argument.
+  as one plain-script block for the hosted engine.
+
+Fixed
+
+- The precision pass followed `msg.sender.transfer(x)` into the contract's own
+  ERC-20 `transfer()`, read its `msg.sender` as an access check, and dropped
+  real unprotected payouts. Member calls no longer resolve to own functions.
+- `address payable` state variables were not seen as state, so checks that
+  need the contract's state (checks-effects-interactions, ordering) missed them.
+- The CLI asks the engine for its raw answer (`analyze(src, {raw: true})`)
+  and applies its own pass with the cross-file index; older engines ignore
+  the argument.
 
 ## 1.4.0 — 2026-12-22
 

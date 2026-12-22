@@ -21,7 +21,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { scanPath, engineInfo, table, toSarif, markdown, githubAnnotations, buildBaseline, loadEngine, SEVERITIES, slitherMode, slitherGateMode, BASELINE_FILE } from "../lib/index.mjs";
-import { LOCAL_IDS } from "../lib/local.mjs";
+import { LOCAL_IDS, LOGIC_META } from "../lib/local.mjs";
+import { CLASSES, LOCATE_META } from "../lib/locate.mjs";
 
 const argv = process.argv.slice(2);
 
@@ -361,11 +362,14 @@ async function main() {
     try { loaded = await loadEngine({ version: String(flag("engine-version", "latest")), origin: String(process.env.SAFERICO_ORIGIN || "https://saferico.com") }); }
     catch (e) { die((e && e.message) || String(e)); }
     const db = loaded.db || {};
-    const rows = Object.entries(db).map(([id, d]) => ({ id, severity: d.s, category: d.c, title: d.t, swc: d.w || null, cwe: d.cwe || null, local: LOCAL_IDS.includes(id) }))
+    const located = new Set(Object.values(CLASSES).flatMap((c) => c.ids));
+    const all = { ...LOGIC_META, ...LOCATE_META, ...db };
+    const rows = Object.entries(all).map(([id, d]) => ({ id, severity: d.s, category: d.c || null, title: d.t, swc: d.w || null, cwe: d.cwe || null,
+      local: LOCAL_IDS.includes(id) || !db[id], located: located.has(id) }))
       .sort((a, b) => a.id.localeCompare(b.id));
     if (has("json")) { process.stdout.write(JSON.stringify({ engine: loaded.version, detectors: loaded.detectors, classes: rows }, null, 2) + "\n"); return; }
     process.stdout.write(`\n  engine ${loaded.version} · ${loaded.detectors} detectors over ${rows.length} vulnerability classes\n\n`);
-    for (const r of rows) process.stdout.write(`  ${r.id}  ${String(r.severity).padEnd(8)} ${r.title}${r.local ? "  (+ local detector)" : ""}\n`);
+    for (const r of rows) process.stdout.write(`  ${r.id}  ${String(r.severity).padEnd(8)} ${r.title}${r.local ? "  (+ local detector)" : ""}${r.located ? "  (every instance on its line)" : ""}\n`);
     process.stdout.write(`\n  Use an id with --only-detectors, --exclude-detectors or a saferico-disable comment.\n\n`);
     return;
   }
