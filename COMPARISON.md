@@ -4,7 +4,7 @@ Facts about other tools come from their own public pages, read on 2026-12-22
 (links below). Accuracy numbers for SaferICO are in
 [bench/RESULTS.md](bench/RESULTS.md); Slither's on the same labelled files come
 from the CI job `SaferICO vs Slither` ([bench/compare.mjs](bench/compare.mjs)),
-because Slither needs solc, which that job installs.
+which installs Slither and solc and prints both every run.
 
 ## Features
 
@@ -25,20 +25,29 @@ because Slither needs solc, which that job installs.
 
 ## Accuracy, said plainly
 
-- On the labelled fixtures SaferICO catches 21 of 21 known bugs, with 4 high
-  alarms on 9 clean files. Slither's numbers on the same files are printed by
-  CI; Slither has no detector for missing access control on a mint, signature
-  replay or spot-price oracles, so expect it lower on recall there and strong
-  on the data-flow bugs it does model (reentrancy, unchecked calls,
-  divide-before-multiply).
-- SaferICO is pattern-based. On SmartBugs curated it catches 121 of 140, weakest
-  on denial of service (2 of 6), front-running (1 of 4) and access control
-  (10 of 18). Slither and Aderyn read a real AST and will be more exact on
-  control flow; neither publishes a comparable benchmark, and Aderyn was not
-  measured here.
+Measured on GitHub CI on 2026-12-22, same 21 labelled files and 9 clean files,
+same scoring (bench/compare.mjs):
+
+| Tool | Known bugs caught (medium+) | High/critical alarms on clean files |
+| --- | --- | --- |
+| saferico-cli 1.3 | **21 of 21** | 4 |
+| SaferICO engine alone (`--raw`) | 19 of 21 | 14 |
+| Slither 0.11.6 | 10 of 21 | **0** |
+
+- SaferICO finds more of the labelled bugs; Slither is quieter on correct
+  code. Slither has no detector for a mint with no access control, signature
+  replay or spot-price oracles, which is most of its misses; its checks are
+  matched to bug classes through the table in lib/slither.mjs, so a Slither
+  check that describes the bug under another name could be undercounted.
+- The 4 SaferICO alarms on clean code are a vault's rounding and fee-on-transfer
+  accounting (caveats, but too loud at high) and one signature check on a
+  contract that does everything right. This is where accuracy still lags
+  Slither.
+- SaferICO is pattern-based. On SmartBugs curated it catches 121 of 140,
+  weakest on denial of service (2 of 6), front-running (1 of 4) and access
+  control (10 of 18). Aderyn was not measured.
 - On audited code, 6% of files still carry a critical after the precision
-  pass (12 criticals across 184 files). That is down from 37%, and it is not
-  zero.
+  pass (12 criticals across 184 files), down from 37%. Not zero.
 
 ## Sources
 
