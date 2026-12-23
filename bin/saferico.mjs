@@ -27,8 +27,12 @@ import { CLASSES, LOCATE_META } from "../lib/locate.mjs";
 const argv = process.argv.slice(2);
 
 /* `saferico detectors | head` closes the pipe early; that is the reader saying
-   "enough", not a crash worth a stack trace. */
-process.stdout.on("error", (e) => { if (e && e.code === "EPIPE") process.exit(0); throw e; });
+   "enough", not a crash worth a stack trace. The error is swallowed, NOT
+   answered with process.exit(0): under `set -o pipefail` the pipeline's status
+   is this process's, and exiting 0 here made `saferico scan | head` pass CI on
+   a scan full of high findings. Returning lets the run finish and exit with
+   the gate's own process.exitCode. */
+process.stdout.on("error", (e) => { if (e && (e.code === "EPIPE" || e.code === "ERR_STREAM_DESTROYED")) return; throw e; });
 const cmd = argv[0];
 
 /* ------------------------------ arguments ------------------------------ */
@@ -52,6 +56,38 @@ function flag(name, fallback = null) {
   return true;
 }
 const has = (name) => argv.includes(`--${name}`);
+
+/* The target is the first argument after the command that is neither a flag
+   nor the value of a value-taking flag. `argv[1]` alone made
+   `saferico scan --slither ./contracts` — the example in this very file —
+   scan the current directory instead of ./contracts. */
+function positional() {
+  for (let i = 1; i < argv.length; i++) {
+    const a = argv[i];
+    if (a.startsWith("--")) {
+      if (NEEDS_VALUE.has(a.slice(2))) i++;
+      /* --write-baseline takes an OPTIONAL file name: a following .json is its
+         value, anything else is the scan target. */
+      else if (a === "--write-baseline" && /\.json$/i.test(argv[i + 1] || "")) i++;
+      continue;
+    }
+    return a;
+  }
+  return null;
+}
+
+/* A path that came from a CONFIG FILE must stay inside the directory being
+   scanned. The config file lives in the repository under review, so it is
+   the reviewed party's input: `"output": "/home/runner/.bashrc"` would have
+   let a pull request overwrite any file the CI user can write. A path typed
+   on the command line is the operator's choice and is not restricted. */
+function insideCwd(p, key) {
+  if (typeof p !== "string") return p;
+  const abs = path.resolve(p);
+  const rel = path.relative(process.cwd(), abs);
+  if (rel.startsWith("..") || path.isAbsolute(rel)) die(`"${key}" in the config file must be a path inside this directory`, `got "${p}"`);
+  return abs;
+}
 
 /** A config file, so a repo can keep its policy next to its code. CLI wins. */
 function readConfig() {
@@ -83,7 +119,9 @@ const VERBOSE = has("verbose");
  * say()    — progress and file-written notices. stderr, so a pipe stays clean.
  * emit()   — the answer itself. stdout, so it can be redirected and read. */
 function say(msg) { if (!QUIET) process.stderr.write(msg + "\n"); }
-function emit(msg) { if (!QUIET) process.stdout.write(msg + "\n"); }
+/* --quiet silences progress, never the answer: the help text promises "only
+   the result", and a quiet run that printed nothing at all was useless. */
+function emit(msg) { process.stdout.write(msg + "\n"); }
 function log(msg) { if (VERBOSE && !QUIET) process.stderr.write(`  ${msg}\n`); }
 function die(msg, detail) {
   process.stderr.write(`\nsaferico: ${msg}\n` + (detail ? `  ${detail}\n` : "") + "\n");
@@ -169,7 +207,7 @@ Your source is never uploaded. https://saferico.com/docs
 
 async function runScan() {
   const cfg = readConfig();
-  const target = argv[1] && !argv[1].startsWith("--") ? argv[1] : (cfg.path || ".");
+  const target = positional() || (cfg.path || ".");
 
   const failOn = String(flag("fail-on", cfg.failOn || "high"));
   if (!SEVERITIES.includes(failOn) && failOn !== "none") {
@@ -190,9 +228,9 @@ async function runScan() {
 
   /* Resolved BEFORE the scan. `--output` with no value is a mistake worth
      reporting in the first second, not after a four-hundred-file audit. */
-  const outFile = flag("output", cfg.output);
-  const sarifFile = flag("sarif", cfg.sarif);
-  const mdFile = flag("markdown", cfg.markdown);
+  const outFile = has("output") ? flag("output") : insideCwd(cfg.output, "output");
+  const sarifFile = has("sarif") ? flag("sarif") : insideCwd(cfg.sarif, "sarif");
+  const mdFile = has("markdown") ? flag("markdown") : insideCwd(cfg.markdown, "markdown");
   const format = String(has("json") ? "json" : flag("format", cfg.format || "table"));
   if (!["table", "json", "markdown", "github"].includes(format)) die("--format must be table, json, markdown or github", `got "${format}"`);
   const minSeverity = String(flag("min-severity", cfg.minSeverity || "info"));
@@ -205,8 +243,8 @@ async function runScan() {
   }
   const raw = has("raw") || cfg.raw === true;
   const noIgnore = has("no-ignore") || cfg.ignore === false;
-  const ignoreFile = flag("ignore-file", cfg.ignoreFile);
-  const baselineFile = flag("baseline", cfg.baseline);
+  const ignoreFile = has("ignore-file") ? flag("ignore-file") : insideCwd(cfg.ignoreFile, "ignoreFile");
+  const baselineFile = has("baseline") ? flag("baseline") : insideCwd(cfg.baseline, "baseline");
   const writeBaseline = has("write-baseline")
     ? (() => { const i = argv.indexOf("--write-baseline"); const v = argv[i + 1]; return v && !v.startsWith("--") && v !== target ? v : BASELINE_FILE; })()
     : null;
@@ -249,7 +287,13 @@ async function runScan() {
     result = await scanPath(abs, {
       failOn,
       engineVersion: String(flag("engine-version", cfg.engineVersion || "latest")),
-      origin: String(process.env.SAFERICO_ORIGIN || cfg.origin || "https://saferico.com"),
+      /* NEVER from the config file. saferico.json sits in the repository
+         being scanned, and the engine's hash is checked against a manifest
+         served from this same origin — so a pull request carrying
+         {"origin": "https://evil"} chose both the code and the hash that
+         vouched for it, and that code ran on the CI runner with its secrets.
+         The operator can still point it elsewhere through the environment. */
+      origin: String(process.env.SAFERICO_ORIGIN || "https://saferico.com"),
       exclude, maxFiles, onLog: log,
       slither, slitherGate,
       raw, onlyDetectors, excludeDetectors, onlyFiles,
@@ -318,7 +362,8 @@ async function runScan() {
    * a parse error that looks like a bug in the scanner's JSON. Letting the
    * event loop end naturally flushes the write first, and the exit code is the
    * same. */
-  process.exitCode = result.gate.verdict === "fail" ? 1 : 0;
+  if (result.gate.verdict === "incomplete") process.stderr.write(`\n  saferico: ${result.gate.reason}\n`);
+  process.exitCode = result.gate.verdict === "fail" ? 1 : result.gate.verdict === "incomplete" ? 2 : 0;
 }
 
 /* ------------------------------ dispatch ------------------------------- */
@@ -412,7 +457,7 @@ async function main() {
 async function runSkill() {
   const { scanTree, render, gate, DEFAULT_MAX_FILES } = await import("../lib/skill.mjs");
 
-  const target = (argv[1] && !argv[1].startsWith("--")) ? argv[1] : (flag("path") || ".");
+  const target = positional() || (flag("path") || ".");
   const failOn = String(flag("fail-on", "critical")).toLowerCase();
   if (failOn !== "none" && !SEVERITIES.includes(failOn)) {
     die(`--fail-on must be one of ${SEVERITIES.join(", ")}, none — got "${failOn}"`);

@@ -1,6 +1,32 @@
 # Changelog
 
-## 1.5.0 — 2026-12-23
+## 1.5.1 — 2026-12-23
+
+Security. 1.3.0 through 1.5.0 were built on 1.2.1 and lost the fixes made
+in 1.2.2; they are back, with tests (`test/hardening.test.mjs`) that fail on
+1.5.0.
+
+- `saferico.json` can no longer choose where the engine is downloaded from.
+  The config file sits in the repository under review, and the engine's hash
+  is checked against a manifest served by that same origin, so a pull request
+  could pick both the code and the hash vouching for it, and that code ran on
+  the CI runner. `SAFERICO_ORIGIN` in the environment still works.
+- Paths from the config file (`output`, `sarif`, `markdown`, `baseline`,
+  `ignoreFile`) must stay inside the current directory; a pull request could
+  otherwise overwrite any file the CI user can write. Paths typed on the
+  command line are not restricted.
+- `saferico scan … | head` under `set -o pipefail` exited 0 when the reader
+  closed the pipe, so a scan with high findings passed CI. The closed pipe is
+  now ignored and the gate's own exit code stands.
+- A scan cut short by `--max-files` (or the depth limit), or with a file the
+  engine could not analyse, is `incomplete` (exit 2), not a pass. `skill`
+  does the same for skipped or truncated input.
+- The scan target is the first positional argument: `saferico scan --slither
+  ./contracts` scanned the current directory. `--write-baseline` takes an
+  optional `.json` name; anything else after it is the target.
+- `--quiet` silences progress, never the result.
+
+## 1.5.0 — 2026-12-22
 
 Accuracy (engine 2026.12.17, measured locally; CI reruns it):
 
